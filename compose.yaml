@@ -21,6 +21,17 @@ services:
     environment:
       OLLAMA_KEEP_ALIVE: 24h                          # 모델을 메모리에 유지
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH} # Hermes는 긴 컨텍스트가 필요
+    # 서버를 띄운 뒤 모델이 없으면 받음 (이미 있으면 건너뜀)
+    entrypoint:
+      - sh
+      - -c
+      - |
+        ollama serve &
+        until ollama list > /dev/null 2>&1; do sleep 1; done
+        for m in ${OLLAMA_CHAT_MODEL} ${OLLAMA_EMBED_MODEL}; do
+          ollama show "$$m" > /dev/null 2>&1 || ollama pull "$$m"
+        done
+        wait
     volumes:
       - ollama_data:/root/.ollama
     # NVIDIA GPU 사용 시 주석 해제
@@ -32,19 +43,6 @@ services:
     #           count: all
     #           capabilities: [gpu]
 
-  ollama-init:                                        # 첫 실행 시 모델을 받고 종료
-    image: ollama/ollama:latest
-    depends_on: [ollama]
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-    entrypoint:
-      - sh
-      - -c
-      - |
-        until ollama list > /dev/null 2>&1; do sleep 1; done
-        ollama pull ${OLLAMA_CHAT_MODEL} && ollama pull ${OLLAMA_EMBED_MODEL}
-    restart: "no"
-
   chroma:
     image: chromadb/chroma:latest
     restart: unless-stopped
@@ -55,10 +53,10 @@ services:
 
   # ═══════════════ Harness (이 프로젝트의 범위) ═══════════════
   hermes:                                             # LLM Orchestration
-    image: nousresearch/hermes-agent:latest
+    image: nousresearch/hermes-agent:v1.0.8        # config 스키마와 맞추기 위해 버전 고정
     restart: unless-stopped
     command: gateway run
-    depends_on: [ollama, langfuse-web]
+    depends_on: [ollama]                              # Langfuse가 없어도 동작 (trace만 빠짐)
     ports:
       - 127.0.0.1:8642:8642                           # OpenAI 호환 API
     environment:
@@ -73,7 +71,8 @@ services:
       HERMES_LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
       HERMES_LANGFUSE_ENV: local
     volumes:
-      - ./runtime/hermes:/opt/data                    # config.yaml, 세션, 메모리
+      - ./runtime/hermes:/opt/data                    # 세션, 메모리, 로그 (git 제외)
+      - ./hermes/config.yaml:/opt/data/config.yaml    # 모델·실행 예산·MCP 설정 (git 관리)
 
   # ─── 구현 예정 (코드 작성 후 주석 해제) ───
   # mcp-server:          # 도구: query_data(SQLite), search_docs(Chroma). 읽기 전용

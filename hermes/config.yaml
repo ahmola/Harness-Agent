@@ -1,0 +1,14 @@
+# Hermes Agent 설정 (compose에서 /opt/data/config.yaml로 마운트)
+# 전체 옵션: 컨테이너 안 /opt/hermes/cli-config.yaml.example
+
+model:
+  default: "qwen3:8b"                # .env의 OLLAMA_CHAT_MODEL과 같게
+  provider: "custom"                 # OpenAI 호환 엔드포인트 (Ollama)
+  base_url: "http://ollama:11434/v1"
+  api_key: "ollama"                  # Ollama는 검사하지 않지만 빈 값이면 안 됨
+
+agent:
+  max_turns: 20                      # 한 턴의 도구 호출 반복 상한 (실행 예산)
+
+# Hermes가 관리하는 스키마 버전. 이미지 버전(v1.0.8)과 맞춰 두면 시작할 때 이 파일을 고쳐 쓰지 않음
+_config_version: 60

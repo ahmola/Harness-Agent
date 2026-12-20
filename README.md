@@ -72,20 +72,12 @@ flowchart LR
 |---|---|
 | `compose.yaml` | 로컬 LLM 인프라(Ollama, Chroma)와 Harness(Hermes) |
 | `compose.langfuse.yaml` | Langfuse와 저장소. `compose.yaml`에서 include |
+| `hermes/config.yaml` | Hermes 설정: 사용할 모델(Ollama), 실행 예산(`max_turns`) |
 | `.env` | 비밀번호·키·모델 이름 (`.env.example` 복사) |
 
 ```bash
-cp .env.example .env   # CHANGEME 값 수정
-docker compose up -d   # 첫 실행 시 ollama-init이 채팅·임베딩 모델을 받음
-```
-
-Hermes가 Ollama를 쓰도록 `runtime/hermes/config.yaml`에 추가한 뒤 재시작:
-
-```yaml
-model:
-  default: "qwen3:8b"
-  provider: "custom"
-  base_url: "http://ollama:11434/v1"
+cp .env.example .env   # CHANGEME 값 수정 (HERMES_API_KEY는 16자 이상)
+docker compose up -d   # 첫 실행 시 Ollama가 채팅·임베딩 모델을 받음 (수 GB, 시간이 걸림)
 ```
 
 Langfuse 플러그인 설치:
