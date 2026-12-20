@@ -1,0 +1,19 @@
+# 부하 생성: k6
+# docker compose up 에는 포함되지 않고, 필요할 때만 실행
+#   docker compose run --rm k6 run /scripts/chat.js
+#   docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js
+
+services:
+  k6:
+    image: grafana/k6:latest
+    profiles: [loadtest]
+    volumes:
+      - ./k6:/scripts:ro
+    environment:
+      TARGET: ${LOADTEST_TARGET}                    # hermes | ollama (Hermes 오버헤드 비교용)
+      MODEL: ${OLLAMA_CHAT_MODEL}
+      HERMES_API_KEY: ${HERMES_API_KEY}
+      # 결과를 Prometheus로 전송 → Grafana에서 확인
+      K6_OUT: experimental-prometheus-rw
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      K6_PROMETHEUS_RW_TREND_STATS: p(50),p(95),p(99),avg,max
