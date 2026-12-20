@@ -8,7 +8,6 @@
 
 실무에서 AI팀이 구축한 로컬 LLM 인프라(파인튜닝 모델 → Hugging Face → GGUF → Ollama, Vector DB 연동)를 기존 서비스에 연동하기 위해 Harness 계층(Hermes Agent, MCP Server, Langfuse)을 설계해 PoC를 진행했습니다. PoC는 동작 확인에서 끝났고, 다음 한계가 남았습니다.
 
-- 에이전트를 컨테이너 CLI에서만 사용할 수 있었습니다.
 - 품질 확인을 필드 테스트에 의존해, 한 번 확인하는 데 시간이 오래 걸렸습니다.
 - 변경 후 품질이 좋아졌는지 수치로 말할 근거가 없었습니다.
 
