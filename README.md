@@ -20,13 +20,13 @@ flowchart LR
     subgraph EX[기존 시스템]
         U[웹 채팅 GUI<br/>React]
     end
-    subgraph HN[Harness · 이 프로젝트의 범위]
+    subgraph HN[Harness]
         A[API Server<br/>FastAPI]
         H[LLM Orchestration<br/>Hermes Agent]
         M[MCP Server]
         L[LLM Observability<br/>Langfuse]
     end
-    subgraph IN[로컬 LLM 인프라 · AI팀 영역]
+    subgraph IN[로컬 LLM 인프라]
         O[Ollama<br/>채팅 · 임베딩 모델]
         C[(Vector DB<br/>Chroma)]
     end
