@@ -1,0 +1,11 @@
+{
+  "name": "harness-browser-latency",
+  "private": true,
+  "description": "실제 브라우저로 채팅 화면을 사용하며 사용자 체감 지연을 측정",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

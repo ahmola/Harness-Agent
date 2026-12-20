@@ -10,6 +10,11 @@ scrape_configs:
     static_configs:
       - targets: ["api-server:8080"]
 
+  - job_name: pushgateway      # Playwright 브라우저 체감 지연
+    honor_labels: true         # 보낸 쪽의 job·scenario 라벨 유지
+    static_configs:
+      - targets: ["pushgateway:9091"]
+
   # - job_name: gpu            # dcgm-exporter 사용 시
   #   static_configs:
   #     - targets: ["dcgm-exporter:9400"]

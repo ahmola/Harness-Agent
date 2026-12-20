@@ -2,7 +2,7 @@
 
 **로컬 LLM 서비스 부하 테스트와 성능 개선**
 
-로컬 LLM 인프라(Ollama)와 Harness 계층(Hermes Agent, MCP)으로 구성한 LLM 서비스에 부하를 주고, **측정 → 병목 분석 → 개선 → 재측정** 과정을 수치로 기록하는 프로젝트입니다.
+로컬 LLM 인프라(Ollama)와 Harness 계층(Hermes Agent, MCP)으로 구성한 LLM 서비스에 부하를 주고, **측정 → 병목 분석 → 개선 → 재측정** 과정을 수치로 기록하는 프로젝트입니다. 서버 지표뿐 아니라 실제 브라우저로 채팅 화면을 사용할 때의 **사용자 체감 지연**도 함께 측정합니다.
 
 ## 배경
 
@@ -18,8 +18,10 @@
 
 ```mermaid
 flowchart LR
-    K[k6<br/>부하 생성]
+    K[k6<br/>서버 부하]
+    W[Playwright<br/>브라우저 체감 지연]
     subgraph SV[테스트 대상: LLM 서비스]
+        F[Web GUI]
         A[API Server<br/>FastAPI]
         H[Hermes Agent<br/>Orchestration]
         M[MCP Server]
@@ -29,10 +31,13 @@ flowchart LR
         P[Prometheus]
         G[Grafana]
         C[cAdvisor]
+        PG[Pushgateway]
     end
     L[Langfuse<br/>선택 실행]
 
     K --> A --> H --> O
+    W --> F --> A
+    W -. 결과 .-> PG --> P
     H --> M
     K -. 결과 .-> P
     A -. /metrics .-> P
@@ -44,11 +49,13 @@ flowchart LR
 | 구분 | 구성요소 | 역할 |
 |---|---|---|
 | **부하 생성** | k6 | 동시 사용자를 단계적으로 늘리며 스트리밍 요청 |
-| **테스트 대상** | API Server (FastAPI) | 진입점. 스트리밍 중계, 서버 측 지표 노출, 개선 실험 적용 |
+| **체감 측정** | Playwright | 실제 브라우저로 채팅 화면 사용. 부하는 만들지 않고 소수로 체감 속도만 측정 |
+| **테스트 대상** | Web GUI | 채팅 화면. 전송·첫 글자 표시·완료 시점을 Performance mark로 기록 |
+| | API Server (FastAPI) | 진입점. 스트리밍 중계, 서버 측 지표 노출, 개선 실험 적용 |
 | | Hermes Agent | 에이전트 루프, 도구 호출. OpenAI 호환 API |
 | | MCP Server | 도구 호출이 섞인 실제 에이전트 부하 재현 |
 | | Ollama | 로컬 모델 서빙 (`qwen3:8b`) |
-| **측정** | Prometheus + Grafana | k6 결과, API 지표, 컨테이너·GPU 지표를 한 화면에서 비교 |
+| **측정** | Prometheus + Grafana | k6 결과, 브라우저 체감 지연, API 지표, 컨테이너·GPU 지표를 한 화면에서 비교 |
 | **선택** | Langfuse | 느린 요청이 LLM 호출·도구 호출 중 어디서 시간을 썼는지 분석. 컨테이너 6개·메모리 4GB 이상을 써서 같은 머신에서 함께 돌리면 측정이 왜곡되므로 기본 구성에서 제외하고 분석할 때만 실행 |
 
 ## 측정 지표
@@ -60,6 +67,8 @@ flowchart LR
 | 초당 토큰 수 | 생성 속도 | k6 |
 | 처리량 | 초당 완료 요청 수 | k6 |
 | 실패율 | 대기열 초과, 스트림 내 실패 포함 | k6 |
+| **체감 TTFT** | 전송 → 첫 글자가 **화면에 보일 때까지** | Playwright |
+| **체감 완료 시간** | 전송 → 답변이 모두 그려질 때까지 | Playwright |
 | 자원 사용 | CPU, 메모리, GPU 사용률 | cAdvisor, DCGM exporter |
 
 ## 실험 계획
@@ -73,6 +82,7 @@ flowchart LR
 | 동시 실행 제한 | API Server 세마포어 | GPU 과부하 시 전체 지연 악화를 막을 수 있는지 |
 | 콜드 스타트 | `OLLAMA_KEEP_ALIVE` | 모델 재적재로 생기는 첫 요청 지연 |
 | 컨텍스트 길이 | `OLLAMA_CONTEXT_LENGTH` | 메모리 사용과 속도 변화 |
+| 부하 중 체감 지연 | k6 부하를 거는 동안 Playwright로 화면 사용 | 서버 지표와 사용자 체감의 차이 (네트워크·렌더링 지연) |
 
 실험 변수는 모두 `.env`에서 바꿔가며 측정합니다.
 
@@ -112,12 +122,14 @@ docker compose up -d   # 첫 실행 시 Ollama가 모델을 받음 (수 GB)
 ```bash
 docker compose run --rm k6 run /scripts/chat.js                    # Hermes 경유
 docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직접 (기준선)
+docker compose run --rm -e SCENARIO=k6-10vus playwright              # k6 부하 중 브라우저 체감 지연
 ```
 
 | 서비스 | 주소 |
 |---|---|
 | Grafana | http://localhost:3001 |
 | Prometheus | http://localhost:9090 |
+| Pushgateway | http://localhost:9091 |
 | Hermes API | http://localhost:8642/v1 |
 | Ollama | http://localhost:11434 |
 
@@ -136,9 +148,11 @@ docker compose -p harness-agent -f llm/observability/compose.yaml --env-file .en
 │  ├─ api-server/                 # FastAPI (구현 예정)
 │  ├─ mcp-server/                 # MCP 도구 (구현 예정)
 │  └─ observability/              # Langfuse (선택 실행)
-├─ monitoring/                    # Prometheus, Grafana, cAdvisor
-├─ loadtest/                      # k6 시나리오
-└─ front-end/                     # 데모용 채팅 화면 (선택)
+├─ monitoring/                    # Prometheus, Grafana, cAdvisor, Pushgateway
+├─ loadtest/
+│  ├─ k6/                         # 서버 부하 시나리오
+│  └─ playwright/                 # 브라우저 체감 지연 측정
+└─ front-end/                     # 채팅 화면 (구현 예정, 측정 규약은 README)
 ```
 
 ## 범위
