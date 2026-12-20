@@ -1,24 +1,25 @@
-# Harness-Agent: 로컬 LLM Agent Harness
+# Harness-Agent
 #
-#   웹 GUI ─ API Server ─ Hermes Agent ─ Ollama
-#                              ├─ MCP Server ─ Chroma
-#                              └─ Langfuse
+#   [기존 시스템]          [Harness]                          [로컬 LLM 인프라]
+#   웹 GUI ──────▶ API Server ─▶ Hermes Agent ─────────▶ Ollama (채팅·임베딩 모델)
+#                                  ├─ MCP Server ───────▶ Chroma (Vector DB)
+#                                  └─ Langfuse (compose.langfuse.yaml)
 #
 # 실행 전: cp .env.example .env  (값 수정)
 # 실행:    docker compose up -d
 
 include:
-  - compose.langfuse.yaml   # LLM Observability (Langfuse 및 저장소)
+  - compose.langfuse.yaml   # LLM Observability: Langfuse와 저장소
 
 services:
-  # ───────────────────────── LLM Runtime ─────────────────────────
+  # ═══════════════ 로컬 LLM 인프라 (실무에서는 AI팀 영역, 여기서는 최소 구성으로 대체) ═══════════════
   ollama:
     image: ollama/ollama:latest
     restart: unless-stopped
     ports:
       - 127.0.0.1:11434:11434
     environment:
-      OLLAMA_KEEP_ALIVE: 24h                        # 모델을 메모리에 유지
+      OLLAMA_KEEP_ALIVE: 24h                          # 모델을 메모리에 유지
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH} # Hermes는 긴 컨텍스트가 필요
     volumes:
       - ollama_data:/root/.ollama
@@ -31,14 +32,35 @@ services:
     #           count: all
     #           capabilities: [gpu]
 
-  # ──────────────────────── LLM Orchestration ────────────────────
-  hermes:
+  ollama-init:                                        # 첫 실행 시 모델을 받고 종료
+    image: ollama/ollama:latest
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint:
+      - sh
+      - -c
+      - |
+        until ollama list > /dev/null 2>&1; do sleep 1; done
+        ollama pull ${OLLAMA_CHAT_MODEL} && ollama pull ${OLLAMA_EMBED_MODEL}
+    restart: "no"
+
+  chroma:
+    image: chromadb/chroma:latest
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:8000:8000
+    volumes:
+      - chroma_data:/data
+
+  # ═══════════════ Harness (이 프로젝트의 범위) ═══════════════
+  hermes:                                             # LLM Orchestration
     image: nousresearch/hermes-agent:latest
     restart: unless-stopped
     command: gateway run
     depends_on: [ollama, langfuse-web]
     ports:
-      - 127.0.0.1:8642:8642                         # OpenAI 호환 API
+      - 127.0.0.1:8642:8642                           # OpenAI 호환 API
     environment:
       HERMES_UID: ${HERMES_UID}
       HERMES_GID: ${HERMES_GID}
@@ -51,21 +73,16 @@ services:
       HERMES_LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
       HERMES_LANGFUSE_ENV: local
     volumes:
-      - ./data/hermes:/opt/data                     # config.yaml, 세션, 메모리
+      - ./runtime/hermes:/opt/data                    # config.yaml, 세션, 메모리
 
-  # ───────────────────────── Vector DB ───────────────────────────
-  chroma:
-    image: chromadb/chroma:latest
-    restart: unless-stopped
-    ports:
-      - 127.0.0.1:8000:8000
-    volumes:
-      - chroma_data:/data
-
-  # ─────────────────── 구현 예정 (코드 작성 후 주석 해제) ──────────
-  # mcp-server:          # 데이터 조회 도구 + 문서 검색 도구(Chroma)
+  # ─── 구현 예정 (코드 작성 후 주석 해제) ───
+  # mcp-server:          # 도구: query_data(SQLite), search_docs(Chroma). 읽기 전용
   #   build: ./mcp-server
-  #   depends_on: [chroma]
+  #   environment:
+  #     CHROMA_URL: http://chroma:8000
+  #     OLLAMA_URL: http://ollama:11434
+  #     EMBED_MODEL: ${OLLAMA_EMBED_MODEL}
+  #   depends_on: [chroma, ollama]
   #
   # api:                 # FastAPI: API 키 보관, SSE 중계, Verifier
   #   build: ./api
@@ -74,7 +91,8 @@ services:
   #     HERMES_API_KEY: ${HERMES_API_KEY}
   #   ports: ["127.0.0.1:8080:8080"]
   #   depends_on: [hermes]
-  #
+
+  # ═══════════════ 기존 시스템 (Harness를 사용하는 쪽) ═══════════════
   # web:                 # React 채팅 GUI
   #   build: ./web
   #   ports: ["127.0.0.1:5173:80"]

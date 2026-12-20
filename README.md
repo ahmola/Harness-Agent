@@ -1,66 +1,68 @@
 # Harness-Agent
 
-**로컬 LLM 에이전트를 측정·검증할 수 있는 서비스로 만드는 Harness 아키텍처**
+**로컬 LLM 인프라를 기존 시스템에 연결하는 Harness 계층**
 
-모델과 벡터 데이터는 주어진 것으로 두고, 그 바깥에서 에이전트가 **행동하고, 결과를 검증받고, 측정되도록** 감싸는 계층(Harness)을 설계·구현한 개인 프로젝트입니다.
+모델과 벡터 데이터를 만드는 일(AI팀 영역)과 그것을 쓰는 서비스(기존 시스템) 사이에서, LLM이 서비스 안에서 **도구를 쓰고, 통제되고, 측정되도록** 연결하는 미들웨어 계층을 설계·구현한 개인 프로젝트입니다.
 
 ## 배경
 
-로컬 LLM 인프라(파인튜닝 모델, Ollama, 벡터 데이터)를 서비스에 연동하는 PoC에서 Harness 계층(Hermes Agent, MCP, Langfuse)을 설계했습니다. PoC는 동작을 확인하는 데서 끝났고, 다음 한계가 남았습니다.
+실무에서 AI팀이 구축한 로컬 LLM 인프라(파인튜닝 모델 → Hugging Face → GGUF → Ollama, Vector DB 연동)를 기존 서비스에 연동하기 위해 Harness 계층(Hermes Agent, MCP Server, Langfuse)을 설계해 PoC를 진행했습니다. PoC는 동작 확인에서 끝났고, 다음 한계가 남았습니다.
 
-- 에이전트를 컨테이너 CLI에서만 쓸 수 있었습니다.
+- 에이전트를 컨테이너 CLI에서만 사용할 수 있었습니다.
 - 품질 확인을 필드 테스트에 의존해, 한 번 확인하는 데 시간이 오래 걸렸습니다.
-- 프롬프트나 모델을 바꿨을 때 좋아졌는지 수치로 말할 근거가 없었습니다.
+- 변경 후 품질이 좋아졌는지 수치로 말할 근거가 없었습니다.
 
-## 목표
-
-| 목표 | 방법 |
-|---|---|
-| 웹 서비스화 | React 채팅 GUI → FastAPI → Hermes API Server |
-| 빠른 품질 검증 | Eval 세트를 CI에서 자동 실행 (필드 테스트 → 수 분) |
-| 품질 개선 | Verifier(출력·도구 결과 검사)와 재시도 |
-| 모델 교체 대응 | 모델별 Eval 비교 리포트 → 모델 담당(AI팀)에 근거 있는 피드백 |
+이 프로젝트는 같은 구조를 재현하고, 위 한계를 보완해 완성도를 높이는 것을 목표로 합니다.
 
 ## 아키텍처
 
 ```mermaid
 flowchart LR
-    U[웹 GUI<br/>React] --> A[API Server<br/>FastAPI]
-    A --> H[LLM Orchestration<br/>Hermes Agent]
-    H --> O[LLM Runtime<br/>Ollama]
-    H --> M[MCP Server]
-    M --> D[(데이터 조회 도구)]
-    M --> C[(Vector DB<br/>Chroma)]
-    H -. trace .-> L[LLM Observability<br/>Langfuse]
-    E[Eval Runner<br/>pytest · CI] --> A
-    E -. score .-> L
+    subgraph EX[기존 시스템]
+        U[웹 채팅 GUI<br/>React]
+    end
+    subgraph HN[Harness · 이 프로젝트의 범위]
+        A[API Server<br/>FastAPI]
+        H[LLM Orchestration<br/>Hermes Agent]
+        M[MCP Server]
+        L[LLM Observability<br/>Langfuse]
+    end
+    subgraph IN[로컬 LLM 인프라 · AI팀 영역]
+        O[Ollama<br/>채팅 · 임베딩 모델]
+        C[(Vector DB<br/>Chroma)]
+    end
+    S[(공공데이터<br/>SQLite)]
+
+    U --> A --> H --> O
+    H --> M
+    M -- query_data --> S
+    M -- search_docs --> C
+    H -. trace .-> L
 ```
 
-| 구성요소 | 역할 |
-|---|---|
-| **웹 GUI** (React) | 스트리밍 채팅, 도구 실행 상태 표시, 실행 승인 버튼 |
-| **API Server** (FastAPI) | Hermes API 키 보관, SSE 중계, Verifier·재시도 |
-| **Hermes Agent** | 에이전트 루프, 도구 호출, 세션 관리. OpenAI 호환 API로 노출 |
-| **Ollama** | 로컬 모델 서빙 |
-| **MCP Server** | 데이터 조회 도구, 문서 검색 도구(Chroma). 읽기 전용 |
-| **Langfuse** | 턴·LLM 호출·도구 호출 단위 trace, Eval 점수 기록 |
-| **Eval Runner** | 질문 세트 실행·채점. 프롬프트·모델 변경 시 회귀 확인 |
+| 계층 | 구성요소 | 역할 |
+|---|---|---|
+| **기존 시스템** | 웹 채팅 GUI (React) | Harness를 사용하는 쪽. 스트리밍 채팅 화면 |
+| **Harness** | API Server (FastAPI) | Hermes API 키 보관, 스트리밍(SSE) 중계, 응답 검증(Verifier) |
+| | Hermes Agent | 에이전트 루프, 도구 호출, 세션 관리. OpenAI 호환 API로 노출 |
+| | MCP Server | 기존 데이터와 문서를 도구로 제공. `query_data`, `search_docs` (읽기 전용) |
+| | Langfuse | 턴·LLM 호출·도구 호출 단위 trace |
+| **로컬 LLM 인프라** | Ollama | 채팅 모델(`qwen3:8b`), 임베딩 모델(`bge-m3`) 서빙 |
+| | Chroma | 문서 검색용 Vector DB |
 
-### 역할 경계
+> 로컬 LLM 인프라는 실무에서 AI팀이 담당하는 영역이라, 공개 모델과 간단한 적재 스크립트로 대체했습니다. 이 프로젝트의 범위는 그 인프라를 서비스에 연결하는 **Harness 계층**입니다.
 
-| 모델·데이터 계층 (주어진 것으로 가정) | Harness 계층 (이 프로젝트의 범위) |
-|---|---|
-| 모델 (Hugging Face → Ollama) | 오케스트레이션, 도구 연동(MCP), 관측 |
-| 임베딩 모델, 초기 벡터 데이터 | 검색 도구 연동, 임베딩 버전 확인 |
-| 모델 품질 | Eval·Verifier로 서비스 품질 측정과 개선 |
+## 설계 판단
 
-### 통제 장치
-
-| 항목 | 방법 |
-|---|---|
-| 도구 권한 | MCP 도구는 읽기 전용 |
-| 실행 예산 | Hermes `agent.max_turns` |
-| 사람 승인 | Hermes 승인 API(`/v1/runs/{id}/approval`) → GUI 버튼 |
+| 항목 | 선택 | 이유 |
+|---|---|---|
+| 오케스트레이션 | Hermes Agent | 에이전트 루프·도구 호출·세션이 갖춰져 있어 빠르게 연동 가능. LangChain 계열보다 세밀한 제어는 어렵지만 연동 중심인 범위에 적합 |
+| GUI 연결 | 브라우저 → FastAPI → Hermes | API 키를 브라우저에 노출하지 않고, 응답 검증을 넣을 자리를 확보 |
+| 도구 연동 | MCP, 읽기 전용 도구 | 에이전트가 할 수 있는 일을 도구 단위로 제한해 통제 |
+| 문서 검색 | MCP 도구로 분리, 임베딩 모델 명시(`bge-m3`) | Vector DB 기본 임베딩은 영어용이라 한국어 문서에 부적합. 적재와 검색에 같은 모델을 쓰도록 고정 |
+| 관측 | Langfuse self-host | 로컬 LLM 환경이므로 trace도 외부로 내보내지 않음 |
+| 품질 검증 | Eval 세트를 CI에서 실행 | 필드 테스트 없이 변경마다 품질 변화를 빠르게 확인 |
+| 실행 통제 | Hermes `agent.max_turns`, 승인 API | 무한 반복 방지, 위험한 실행은 사람 승인 |
 
 ## 빠른 시작
 
@@ -68,22 +70,16 @@ flowchart LR
 
 | 파일 | 내용 |
 |---|---|
-| `compose.yaml` | Harness 핵심 서비스 (Ollama, Hermes Agent, Chroma) |
+| `compose.yaml` | 로컬 LLM 인프라(Ollama, Chroma)와 Harness(Hermes) |
 | `compose.langfuse.yaml` | Langfuse와 저장소. `compose.yaml`에서 include |
-| `.env` | 비밀번호·키·조정값 (`.env.example` 복사) |
+| `.env` | 비밀번호·키·모델 이름 (`.env.example` 복사) |
 
 ```bash
 cp .env.example .env   # CHANGEME 값 수정
-docker compose up -d
+docker compose up -d   # 첫 실행 시 ollama-init이 채팅·임베딩 모델을 받음
 ```
 
-모델 받기:
-
-```bash
-docker compose exec ollama ollama pull qwen3:8b
-```
-
-Hermes가 Ollama를 쓰도록 `data/hermes/config.yaml`에 추가한 뒤 재시작:
+Hermes가 Ollama를 쓰도록 `runtime/hermes/config.yaml`에 추가한 뒤 재시작:
 
 ```yaml
 model:
@@ -117,18 +113,21 @@ curl http://localhost:8642/v1/chat/completions \
 
 ## 로드맵
 
-- [ ] **1주차: 서비스화** — Hermes + Ollama + MCP 도구, Chroma 검색 도구, FastAPI 중계, React 채팅 GUI
-- [ ] **2주차: 품질 측정** — Eval 세트(도구 호출·검색·답변), CI 연동, 기준 점수 측정
-- [ ] **3주차: 품질 개선과 모델 비교** — Verifier·재시도, 모델 2종 비교 리포트
+- [x] 인프라 구성 (Ollama, Chroma, Hermes, Langfuse)
+- [ ] **1주차: 연동** — 시드 데이터 적재, MCP 도구 2개(`query_data`, `search_docs`), FastAPI 중계, React 채팅 GUI
+- [ ] **2주차: 측정** — Eval 세트(질문 20개)를 pytest로 작성, CI 연동, 기준 점수 기록
+- [ ] **3주차: 개선** — Verifier(출력 형식 검사·재시도), 재측정, 문서 정리
 
 ## 결과
 
 | 항목 | Before | After |
 |---|---|---|
-| 품질 확인 주기 | 필드 테스트 | TBD |
+| 사용 방식 | 컨테이너 CLI | 웹 채팅 GUI |
+| 품질 확인 | 필드 테스트 | Eval 자동 실행 (TBD) |
 | Eval 정답률 | TBD | TBD |
 
 ## 범위에서 제외한 것
 
-RAG 튜닝(청킹·임베딩·reranker), 파인튜닝, 다중 모델 라우팅, 가드레일 전용 도구, 인증·다중 사용자.
-로컬 단일 사용자 환경이고 도구가 모두 읽기 전용이라, 가드레일은 권한 최소화로 대신했습니다. 다중 사용자나 쓰기 도구를 지원하게 되면 입출력 검사를 추가할 계획입니다.
+- **AI팀 영역**: 파인튜닝, 임베딩 모델 선정·튜닝, 청킹 전략
+- **현재 규모에 불필요한 것**: 다중 모델 라우팅, 하이브리드 검색, 인증·다중 사용자
+- **가드레일 전용 도구**: 로컬 단일 사용자 환경이고 도구가 모두 읽기 전용이라 권한 최소화로 대신함. 쓰기 도구나 다중 사용자를 지원하게 되면 입출력 검사를 추가할 계획
