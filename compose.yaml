@@ -9,7 +9,7 @@
 # 실행:    docker compose up -d
 
 include:
-  - compose.langfuse.yaml   # LLM Observability: Langfuse와 저장소
+  - llm/observability/compose.yaml   # LLM Observability: Langfuse와 저장소
 
 services:
   # ═══════════════ 로컬 LLM 인프라 (실무에서는 AI팀 영역, 여기서는 최소 구성으로 대체) ═══════════════
