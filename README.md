@@ -31,7 +31,7 @@ flowchart LR
         O[Ollama<br/>채팅 · 임베딩 모델]
         C[(Vector DB<br/>Chroma)]
     end
-    S[(공공데이터<br/>SQLite)]
+    S[External Service<br/>RDBMS]
 
     U --> A --> H --> O
     H --> M
