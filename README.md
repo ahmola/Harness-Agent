@@ -103,23 +103,6 @@ curl http://localhost:8642/v1/chat/completions \
 | Ollama | http://localhost:11434 |
 | Chroma | http://localhost:8000 |
 
-## 로드맵
-
-- [x] 인프라 구성 (Ollama, Chroma, Hermes, Langfuse)
-- [ ] **1주차: 연동** — 시드 데이터 적재, MCP 도구 2개(`query_data`, `search_docs`), FastAPI 중계, React 채팅 GUI
-- [ ] **2주차: 측정** — Eval 세트(질문 20개)를 pytest로 작성, CI 연동, 기준 점수 기록
-- [ ] **3주차: 개선** — Verifier(출력 형식 검사·재시도), 재측정, 문서 정리
-
-## 결과
-
-| 항목 | Before | After |
-|---|---|---|
-| 사용 방식 | 컨테이너 CLI | 웹 채팅 GUI |
-| 품질 확인 | 필드 테스트 | Eval 자동 실행 (TBD) |
-| Eval 정답률 | TBD | TBD |
-
-## 범위에서 제외한 것
-
 - **AI팀 영역**: 파인튜닝, 임베딩 모델 선정·튜닝, 청킹 전략
 - **현재 규모에 불필요한 것**: 다중 모델 라우팅, 하이브리드 검색, 인증·다중 사용자
 - **가드레일 전용 도구**: 로컬 단일 사용자 환경이고 도구가 모두 읽기 전용이라 권한 최소화로 대신함. 쓰기 도구나 다중 사용자를 지원하게 되면 입출력 검사를 추가할 계획
