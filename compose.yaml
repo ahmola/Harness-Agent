@@ -7,38 +7,8 @@
 # 실행 전: cp .env.example .env  (값 수정)
 # 실행:    docker compose up -d
 
-x-langfuse-env: &langfuse-env
-  NEXTAUTH_URL: http://localhost:3000
-  DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
-  SALT: ${LANGFUSE_SALT}
-  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY}
-  TELEMETRY_ENABLED: "false"
-  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
-  CLICKHOUSE_URL: http://clickhouse:8123
-  CLICKHOUSE_USER: clickhouse
-  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
-  CLICKHOUSE_CLUSTER_ENABLED: "false"
-  REDIS_HOST: redis
-  REDIS_PORT: "6379"
-  REDIS_AUTH: ${REDIS_PASSWORD}
-  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
-  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
-  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
-  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_PASSWORD}
-  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
-  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
-  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
-  LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
-  LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
-  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_PASSWORD}
-  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://minio:9000
-  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
-
-x-langfuse-depends: &langfuse-depends
-  postgres: { condition: service_healthy }
-  clickhouse: { condition: service_healthy }
-  redis: { condition: service_healthy }
-  minio: { condition: service_healthy }
+include:
+  - compose.langfuse.yaml   # LLM Observability (Langfuse 및 저장소)
 
 services:
   # ───────────────────────── LLM Runtime ─────────────────────────
@@ -110,98 +80,6 @@ services:
   #   ports: ["127.0.0.1:5173:80"]
   #   depends_on: [api]
 
-  # ─────────────────────── LLM Observability ─────────────────────
-  langfuse-web:
-    image: langfuse/langfuse:4
-    restart: unless-stopped
-    depends_on: *langfuse-depends
-    ports:
-      - 127.0.0.1:3000:3000
-    environment:
-      <<: *langfuse-env
-      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET}
-      # 첫 실행 시 조직/프로젝트/계정 자동 생성 → Hermes가 바로 trace 전송 가능
-      LANGFUSE_INIT_ORG_ID: harness
-      LANGFUSE_INIT_ORG_NAME: Harness
-      LANGFUSE_INIT_PROJECT_ID: harness-agent
-      LANGFUSE_INIT_PROJECT_NAME: harness-agent
-      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
-      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
-      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_ADMIN_EMAIL}
-      LANGFUSE_INIT_USER_NAME: admin
-      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_ADMIN_PASSWORD}
-
-  langfuse-worker:
-    image: langfuse/langfuse-worker:4
-    restart: unless-stopped
-    depends_on: *langfuse-depends
-    environment: *langfuse-env
-
-  postgres:
-    image: postgres:17
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: postgres
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 3s
-      timeout: 3s
-      retries: 10
-
-  clickhouse:
-    image: clickhouse/clickhouse-server:latest
-    restart: unless-stopped
-    user: "101:101"
-    environment:
-      CLICKHOUSE_DB: default
-      CLICKHOUSE_USER: clickhouse
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
-    volumes:
-      - clickhouse_data:/var/lib/clickhouse
-      - clickhouse_logs:/var/log/clickhouse-server
-    healthcheck:
-      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  redis:
-    image: redis:7
-    restart: unless-stopped
-    command: --requirepass ${REDIS_PASSWORD} --maxmemory-policy noeviction
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 3s
-      timeout: 10s
-      retries: 10
-
-  minio:
-    image: cgr.dev/chainguard/minio
-    restart: unless-stopped
-    entrypoint: sh
-    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
-    environment:
-      MINIO_ROOT_USER: minio
-      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD}
-    volumes:
-      - minio_data:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 1s
-      timeout: 5s
-      retries: 5
-
 volumes:
   ollama_data:
   chroma_data:
-  postgres_data:
-  clickhouse_data:
-  clickhouse_logs:
-  redis_data:
-  minio_data:

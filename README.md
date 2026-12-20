@@ -66,6 +66,12 @@ flowchart LR
 
 요구사항: Docker, Docker Compose, (권장) NVIDIA GPU
 
+| 파일 | 내용 |
+|---|---|
+| `compose.yaml` | Harness 핵심 서비스 (Ollama, Hermes Agent, Chroma) |
+| `compose.langfuse.yaml` | Langfuse와 저장소. `compose.yaml`에서 include |
+| `.env` | 비밀번호·키·조정값 (`.env.example` 복사) |
+
 ```bash
 cp .env.example .env   # CHANGEME 값 수정
 docker compose up -d
