@@ -29,8 +29,8 @@ flowchart LR
         P[Prometheus]
         G[Grafana]
         C[cAdvisor]
-        L[Langfuse]
     end
+    L[Langfuse<br/>선택 실행]
 
     K --> A --> H --> O
     H --> M
@@ -49,7 +49,7 @@ flowchart LR
 | | MCP Server | 도구 호출이 섞인 실제 에이전트 부하 재현 |
 | | Ollama | 로컬 모델 서빙 (`qwen3:8b`) |
 | **측정** | Prometheus + Grafana | k6 결과, API 지표, 컨테이너·GPU 지표를 한 화면에서 비교 |
-| | Langfuse | 느린 요청이 LLM 호출·도구 호출 중 어디서 시간을 썼는지 분석 |
+| **선택** | Langfuse | 느린 요청이 LLM 호출·도구 호출 중 어디서 시간을 썼는지 분석. 컨테이너 6개·메모리 4GB 이상을 써서 같은 머신에서 함께 돌리면 측정이 왜곡되므로 기본 구성에서 제외하고 분석할 때만 실행 |
 
 ## 측정 지표
 
@@ -118,19 +118,24 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직�
 |---|---|
 | Grafana | http://localhost:3001 |
 | Prometheus | http://localhost:9090 |
-| Langfuse | http://localhost:3000 |
 | Hermes API | http://localhost:8642/v1 |
 | Ollama | http://localhost:11434 |
+
+Langfuse (선택, 요청 단계 분석이 필요할 때만):
+
+```bash
+docker compose -p harness-agent -f llm/observability/compose.yaml --env-file .env up -d   # http://localhost:3000
+```
 
 ## 디렉터리 구조
 
 ```
-├─ compose.yaml                   # LLM 서비스 (Ollama, Hermes) + 아래 파일 include
+├─ compose.yaml                   # LLM 서비스 (Ollama, Hermes) + monitoring·loadtest include
 ├─ llm/
 │  ├─ orchestration/              # Hermes 설정 (모델, 실행 예산)
 │  ├─ api-server/                 # FastAPI (구현 예정)
 │  ├─ mcp-server/                 # MCP 도구 (구현 예정)
-│  └─ observability/              # Langfuse
+│  └─ observability/              # Langfuse (선택 실행)
 ├─ monitoring/                    # Prometheus, Grafana, cAdvisor
 ├─ loadtest/                      # k6 시나리오
 └─ front-end/                     # 데모용 채팅 화면 (선택)

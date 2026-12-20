@@ -2,14 +2,16 @@
 #
 #   [부하 생성]        [테스트 대상: LLM 서비스]                     [측정]
 #   k6 ─────▶ API Server ─▶ Hermes Agent ─▶ Ollama            Prometheus ─▶ Grafana
-#                              └─ MCP Server                  Langfuse (요청 단계별 trace)
+#                              └─ MCP Server
 #
 # 실행 전: cp .env.example .env  (값 수정)
 # 실행:    docker compose up -d
 # 부하:    docker compose run --rm k6 run /scripts/chat.js
 
+# Langfuse(llm/observability)는 포함하지 않음: 같은 머신에서 함께 돌면 부하 측정이 왜곡됨
+#   필요할 때만 같은 프로젝트(-p)로 별도 실행해 Hermes와 같은 네트워크에 붙임:
+#     docker compose -p harness-agent -f llm/observability/compose.yaml --env-file .env up -d
 include:
-  - llm/observability/compose.yaml   # LLM Observability: Langfuse (요청 단계별 지연 분석)
   - monitoring/compose.yaml          # System Observability: Prometheus, Grafana, cAdvisor
   - loadtest/compose.yaml            # 부하 생성: k6
 
@@ -51,7 +53,7 @@ services:
     image: nousresearch/hermes-agent:v1.0.8           # config 스키마와 맞추기 위해 버전 고정
     restart: unless-stopped
     command: gateway run
-    depends_on: [ollama]                              # Langfuse가 없어도 동작 (trace만 빠짐)
+    depends_on: [ollama]
     ports:
       - 127.0.0.1:8642:8642                           # OpenAI 호환 API
     environment:
@@ -60,7 +62,7 @@ services:
       API_SERVER_ENABLED: "true"
       API_SERVER_HOST: 0.0.0.0
       API_SERVER_KEY: ${HERMES_API_KEY}
-      # Langfuse 플러그인 (hermes plugins install langfuse)
+      # Langfuse 플러그인 (선택: Langfuse를 따로 띄우고 hermes plugins install langfuse 했을 때만 사용)
       HERMES_LANGFUSE_BASE_URL: http://langfuse-web:3000
       HERMES_LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
       HERMES_LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
