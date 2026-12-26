@@ -1,0 +1,36 @@
+# 부하 생성과 체감 지연 측정. docker compose up 에는 포함되지 않고, 필요할 때만 실행
+#   k6         : 서버 부하 (가상 사용자 다수)
+#     docker compose run --rm k6 run /scripts/chat.js
+#   Playwright : 실제 브라우저로 채팅 화면 사용 (소수), 사용자 체감 지연 측정
+#     docker compose run --rm playwright
+#     k6를 돌리는 동안 함께 실행하면 "부하 상황의 체감 지연"을 측정
+
+services:
+  k6:
+    image: grafana/k6:latest
+    profiles: [loadtest]
+    volumes:
+      - ./k6:/scripts:ro
+    environment:
+      TARGET: ${LOADTEST_TARGET}                    # hermes | ollama (Hermes 오버헤드 비교용)
+      MODEL: ${OLLAMA_CHAT_MODEL}
+      HERMES_API_KEY: ${HERMES_API_KEY}
+      # 결과를 Prometheus로 전송 → Grafana에서 확인
+      K6_OUT: experimental-prometheus-rw
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      K6_PROMETHEUS_RW_TREND_STATS: p(50),p(95),p(99),avg,max
+
+  playwright:
+    image: mcr.microsoft.com/playwright:v1.66.1-noble   # package.json의 @playwright/test와 같은 버전
+    profiles: [loadtest]
+    ipc: host                                           # Chromium 메모리 부족 방지 (Playwright 권장)
+    working_dir: /work
+    volumes:
+      - ./playwright:/work
+      - /work/node_modules                              # 호스트의 node_modules와 분리
+    environment:
+      BASE_URL: http://web
+      PUSHGATEWAY_URL: http://pushgateway:9091
+      ITERATIONS: ${PLAYWRIGHT_ITERATIONS}
+      SCENARIO: ${PLAYWRIGHT_SCENARIO}                  # Grafana에서 구분할 이름 (예: baseline, k6-10vus)
+    command: ["sh", "-c", "npm ci --no-audit --no-fund && npx playwright test"]

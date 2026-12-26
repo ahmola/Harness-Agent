@@ -1,107 +1,161 @@
 # Harness-Agent
 
-**로컬 LLM 인프라를 기존 시스템에 연결하는 Harness 계층**
+**로컬 LLM 서비스 부하 테스트와 성능 개선**
 
-모델과 벡터 데이터를 만드는 일(AI팀 영역)과 그것을 쓰는 서비스(기존 시스템) 사이에서, LLM이 서비스 안에서 **도구를 쓰고, 통제되고, 측정되도록** 연결하는 미들웨어 계층을 설계·구현한 개인 프로젝트입니다.
+로컬 LLM 인프라(Ollama)와 Harness 계층(Hermes Agent, MCP)으로 구성한 LLM 서비스에 부하를 주고, **측정 → 병목 분석 → 개선 → 재측정** 과정을 수치로 기록하는 프로젝트입니다. 서버 지표뿐 아니라 실제 브라우저로 채팅 화면을 사용할 때의 **사용자 체감 지연**도 함께 측정합니다.
 
 ## 배경
 
-실무에서 AI팀이 구축한 로컬 LLM 인프라(파인튜닝 모델 → Hugging Face → GGUF → Ollama, Vector DB 연동)를 기존 서비스에 연동하기 위해 Harness 계층(Hermes Agent, MCP Server, Langfuse)을 설계해 PoC를 진행했습니다. PoC는 동작 확인에서 끝났고, 다음 한계가 남았습니다.
+실무에서 AI팀이 구축한 로컬 LLM 인프라를 기존 서비스에 연동하는 Harness 계층(Hermes Agent, MCP Server, Langfuse)을 설계해 PoC를 진행했습니다. PoC는 단일 사용자 기준으로 동작을 확인하는 데서 끝났습니다.
 
-- 품질 확인을 필드 테스트에 의존해, 한 번 확인하는 데 시간이 오래 걸렸습니다.
-- 변경 후 품질이 좋아졌는지 수치로 말할 근거가 없었습니다.
+- 여러 사용자가 동시에 요청하면 응답 시간이 어떻게 변하는지 확인하지 못했습니다.
+- GPU 자원이 제한된 환경에서 어디가 먼저 병목이 되는지 알 수 없었습니다.
+- 설정을 바꿨을 때 좋아졌는지 판단할 측정 기준이 없었습니다.
 
-이 프로젝트는 같은 구조를 재현하고, 위 한계를 보완해 완성도를 높이는 것을 목표로 합니다.
+이 프로젝트는 같은 구조를 최소 구성으로 재현하고, 운영 부하를 기준으로 성능을 검증하고 개선합니다.
 
 ## 아키텍처
 
 ```mermaid
 flowchart LR
-    subgraph EX[기존 시스템]
-        U[웹 채팅 GUI<br/>React]
-    end
-    subgraph HN[Harness]
+    K[k6<br/>서버 부하]
+    W[Playwright<br/>브라우저 체감 지연]
+    subgraph SV[테스트 대상: LLM 서비스]
+        F[Web GUI]
         A[API Server<br/>FastAPI]
-        H[LLM Orchestration<br/>Hermes Agent]
+        H[Hermes Agent<br/>Orchestration]
         M[MCP Server]
-        L[LLM Observability<br/>Langfuse]
+        O[Ollama<br/>Runtime]
     end
-    subgraph IN[로컬 LLM 인프라]
-        O[Ollama<br/>채팅 · 임베딩 모델]
-        C[(Vector DB<br/>Chroma)]
+    subgraph OB[측정]
+        P[Prometheus]
+        G[Grafana]
+        C[cAdvisor]
+        PG[Pushgateway]
     end
-    S[External Service<br/>RDBMS]
+    L[Langfuse<br/>선택 실행]
 
-    U --> A --> H --> O
+    K --> A --> H --> O
+    W --> F --> A
+    W -. 결과 .-> PG --> P
     H --> M
-    M -- query_data --> S
-    M -- search_docs --> C
-    H -. trace .-> L
+    K -. 결과 .-> P
+    A -. /metrics .-> P
+    C -. 컨테이너 지표 .-> P
+    P --> G
+    H -. 요청 단계별 trace .-> L
 ```
 
-| 계층 | 구성요소 | 역할 |
+| 구분 | 구성요소 | 역할 |
 |---|---|---|
-| **기존 시스템** | 웹 채팅 GUI (React) | Harness를 사용하는 쪽. 스트리밍 채팅 화면 |
-| **Harness** | API Server (FastAPI) | Hermes API 키 보관, 스트리밍(SSE) 중계, 응답 검증(Verifier) |
-| | Hermes Agent | 에이전트 루프, 도구 호출, 세션 관리. OpenAI 호환 API로 노출 |
-| | MCP Server | 기존 데이터와 문서를 도구로 제공. `query_data`, `search_docs` (읽기 전용) |
-| | Langfuse | 턴·LLM 호출·도구 호출 단위 trace |
-| **로컬 LLM 인프라** | Ollama | 채팅 모델(`qwen3:8b`), 임베딩 모델(`bge-m3`) 서빙 |
-| | Chroma | 문서 검색용 Vector DB |
+| **부하 생성** | k6 | 동시 사용자를 단계적으로 늘리며 스트리밍 요청 |
+| **체감 측정** | Playwright | 실제 브라우저로 채팅 화면 사용. 부하는 만들지 않고 소수로 체감 속도만 측정 |
+| **테스트 대상** | Web GUI | 채팅 화면. 전송·첫 글자 표시·완료 시점을 Performance mark로 기록 |
+| | API Server (FastAPI) | 진입점. 스트리밍 중계, 서버 측 지표 노출, 개선 실험 적용 |
+| | Hermes Agent | 에이전트 루프, 도구 호출. OpenAI 호환 API |
+| | MCP Server | 도구 호출이 섞인 실제 에이전트 부하 재현 |
+| | Ollama | 로컬 모델 서빙 (`qwen3:8b`) |
+| **측정** | Prometheus + Grafana | k6 결과, 브라우저 체감 지연, API 지표, 컨테이너·GPU 지표를 한 화면에서 비교 |
+| **선택** | Langfuse | 느린 요청이 LLM 호출·도구 호출 중 어디서 시간을 썼는지 분석. 컨테이너 6개·메모리 4GB 이상을 써서 같은 머신에서 함께 돌리면 측정이 왜곡되므로 기본 구성에서 제외하고 분석할 때만 실행 |
 
-> 로컬 LLM 인프라는 실무에서 AI팀이 담당하는 영역이라, 공개 모델과 간단한 적재 스크립트로 대체했습니다. 이 프로젝트의 범위는 그 인프라를 서비스에 연결하는 **Harness 계층**입니다.
+## 측정 지표
 
-## 설계 판단
-
-| 항목 | 선택 | 이유 |
+| 지표 | 의미 | 출처 |
 |---|---|---|
-| 오케스트레이션 | Hermes Agent | 에이전트 루프·도구 호출·세션이 갖춰져 있어 빠르게 연동 가능. LangChain 계열보다 세밀한 제어는 어렵지만 연동 중심인 범위에 적합 |
-| GUI 연결 | 브라우저 → FastAPI → Hermes | API 키를 브라우저에 노출하지 않고, 응답 검증을 넣을 자리를 확보 |
-| 도구 연동 | MCP, 읽기 전용 도구 | 에이전트가 할 수 있는 일을 도구 단위로 제한해 통제 |
-| 문서 검색 | MCP 도구로 분리, 임베딩 모델 명시(`bge-m3`) | Vector DB 기본 임베딩은 영어용이라 한국어 문서에 부적합. 적재와 검색에 같은 모델을 쓰도록 고정 |
-| 관측 | Langfuse self-host | 로컬 LLM 환경이므로 trace도 외부로 내보내지 않음 |
-| 품질 검증 | Eval 세트를 CI에서 실행 | 필드 테스트 없이 변경마다 품질 변화를 빠르게 확인 |
-| 실행 통제 | Hermes `agent.max_turns`, 승인 API | 무한 반복 방지, 위험한 실행은 사람 승인 |
+| TTFT | 첫 토큰까지 시간. 사용자가 체감하는 응답 시작 속도 | API Server |
+| 응답 시간 p50 / p95 | 전체 응답 시간 분포 | k6, API Server |
+| 초당 토큰 수 | 생성 속도 | k6 |
+| 처리량 | 초당 완료 요청 수 | k6 |
+| 실패율 | 대기열 초과, 스트림 내 실패 포함 | k6 |
+| **체감 TTFT** | 전송 → 첫 글자가 **화면에 보일 때까지** | Playwright |
+| **체감 완료 시간** | 전송 → 답변이 모두 그려질 때까지 | Playwright |
+| 자원 사용 | CPU, 메모리, GPU 사용률 | cAdvisor, DCGM exporter |
+
+## 실험 계획
+
+**기준선**: 동시 사용자 1 → 5 → 10명, 응답 길이 고정(`max_tokens: 256`)
+
+| 실험 | 바꾸는 것 | 확인하려는 것 |
+|---|---|---|
+| Hermes 오버헤드 | 대상: Ollama 직접 vs Hermes 경유 (`LOADTEST_TARGET`) | 오케스트레이션 계층이 더하는 지연 |
+| 동시 처리 수 | `OLLAMA_NUM_PARALLEL` | TTFT와 처리량의 트레이드오프 |
+| 동시 실행 제한 | API Server 세마포어 | GPU 과부하 시 전체 지연 악화를 막을 수 있는지 |
+| 콜드 스타트 | `OLLAMA_KEEP_ALIVE` | 모델 재적재로 생기는 첫 요청 지연 |
+| 컨텍스트 길이 | `OLLAMA_CONTEXT_LENGTH` | 메모리 사용과 속도 변화 |
+| 부하 중 체감 지연 | k6 부하를 거는 동안 Playwright로 화면 사용 | 서버 지표와 사용자 체감의 차이 (네트워크·렌더링 지연) |
+
+실험 변수는 모두 `.env`에서 바꿔가며 측정합니다.
+
+## 결과
+
+측정 환경: (GPU, CPU, 메모리 기재 예정)
+
+| 실험 | Before | After | 개선 |
+|---|---|---|---|
+| TBD | | | |
+
+## 트러블슈팅
+
+**Hermes는 실패해도 HTTP 200을 반환함**
+스트리밍 응답은 시작할 때 이미 200을 보내기 때문에, Hermes는 모델 호출 실패를 마지막 청크의 `finish_reason: "error"`로만 알립니다. 처음에는 상태 코드만 검사해서, 모델이 없어 전부 실패한 테스트가 실패율 0%로 집계됐습니다. k6 스크립트에 본문 검사를 추가하고, 합격 기준을 상태 코드가 아닌 검사 성공률로 바꿨습니다.
+
+**첫 바이트 시간이 첫 토큰 시간과 다름**
+Hermes는 LLM이 답을 시작하기 전에 빈 첫 청크를 바로 보냅니다. k6는 응답을 끝까지 받은 뒤 처리해서 청크별 도착 시간을 알 수 없으므로, k6에서는 첫 바이트 시간(TTFB)만 기록하고 정확한 TTFT는 API Server에서 첫 내용 청크 기준으로 측정합니다.
+
+**API 키가 짧으면 Hermes API 서버가 조용히 뜨지 않음**
+`API_SERVER_KEY`가 16자 미만이면 컨테이너는 정상으로 보이지만 API 서버가 시작되지 않습니다. 로그 경고로 원인을 확인하고 `.env.example`에 조건을 명시했습니다.
+
+**Hermes가 시작할 때 설정 파일을 고쳐 씀**
+마운트한 `config.yaml`을 Hermes가 스키마 마이그레이션하며 수정해 git 변경이 생겼습니다. 이미지 버전을 고정하고 스키마 버전을 맞춰 해결했습니다.
 
 ## 빠른 시작
 
 요구사항: Docker, Docker Compose, (권장) NVIDIA GPU
 
-| 파일 | 내용 |
-|---|---|
-| `compose.yaml` | 로컬 LLM 인프라(Ollama, Chroma)와 Harness(Hermes) |
-| `compose.langfuse.yaml` | Langfuse와 저장소. `compose.yaml`에서 include |
-| `hermes/config.yaml` | Hermes 설정: 사용할 모델(Ollama), 실행 예산(`max_turns`) |
-| `.env` | 비밀번호·키·모델 이름 (`.env.example` 복사) |
-
 ```bash
 cp .env.example .env   # CHANGEME 값 수정 (HERMES_API_KEY는 16자 이상)
-docker compose up -d   # 첫 실행 시 Ollama가 채팅·임베딩 모델을 받음 (수 GB, 시간이 걸림)
+docker compose up -d   # 첫 실행 시 Ollama가 모델을 받음 (수 GB)
 ```
 
-Langfuse 플러그인 설치:
+부하 테스트:
 
 ```bash
-docker compose exec hermes hermes plugins install langfuse
-docker compose restart hermes
-```
-
-동작 확인:
-
-```bash
-curl http://localhost:8642/v1/chat/completions \
-  -H "Authorization: Bearer $HERMES_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"model": "hermes-agent", "messages": [{"role": "user", "content": "안녕"}]}'
+docker compose run --rm k6 run /scripts/chat.js                    # Hermes 경유
+docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직접 (기준선)
+docker compose run --rm -e SCENARIO=k6-10vus playwright              # k6 부하 중 브라우저 체감 지연
 ```
 
 | 서비스 | 주소 |
 |---|---|
+| Grafana | http://localhost:3001 |
+| Prometheus | http://localhost:9090 |
+| Pushgateway | http://localhost:9091 |
 | Hermes API | http://localhost:8642/v1 |
-| Langfuse | http://localhost:3000 |
 | Ollama | http://localhost:11434 |
-| Chroma | http://localhost:8000 |
 
-- **AI팀 영역**: 파인튜닝, 임베딩 모델 선정·튜닝, 청킹 전략
-- **현재 규모에 불필요한 것**: 다중 모델 라우팅, 하이브리드 검색, 인증·다중 사용자
-- **가드레일 전용 도구**: 로컬 단일 사용자 환경이고 도구가 모두 읽기 전용이라 권한 최소화로 대신함. 쓰기 도구나 다중 사용자를 지원하게 되면 입출력 검사를 추가할 계획
+Langfuse (선택, 요청 단계 분석이 필요할 때만):
+
+```bash
+docker compose -p harness-agent -f llm/observability/compose.yaml --env-file .env up -d   # http://localhost:3000
+```
+
+## 디렉터리 구조
+
+```
+├─ compose.yaml                   # LLM 서비스 (Ollama, Hermes) + monitoring·loadtest include
+├─ llm/
+│  ├─ orchestration/              # Hermes 설정 (모델, 실행 예산)
+│  ├─ api-server/                 # FastAPI (구현 예정)
+│  ├─ mcp-server/                 # MCP 도구 (구현 예정)
+│  └─ observability/              # Langfuse (선택 실행)
+├─ monitoring/                    # Prometheus, Grafana, cAdvisor, Pushgateway
+├─ loadtest/
+│  ├─ k6/                         # 서버 부하 시나리오
+│  └─ playwright/                 # 브라우저 체감 지연 측정
+└─ front-end/                     # 채팅 화면 (구현 예정, 측정 규약은 README)
+```
+
+## 범위
+
+- **포함**: LLM 서비스 계층의 부하 측정과 설정·구조 개선
+- **제외**: 모델 파인튜닝·양자화, RAG, 응답 품질 평가 (실무에서 AI팀이 담당하는 영역)

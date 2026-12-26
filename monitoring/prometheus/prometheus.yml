@@ -1,0 +1,22 @@
+global:
+  scrape_interval: 5s          # 부하 테스트 중 변화를 촘촘히 보기 위해 짧게
+
+scrape_configs:
+  - job_name: cadvisor         # 컨테이너별 CPU·메모리
+    static_configs:
+      - targets: ["cadvisor:8080"]
+
+  - job_name: api-server       # TTFT, 응답 시간, 동시 요청 수 등 (api-server 구현 후)
+    static_configs:
+      - targets: ["api-server:8080"]
+
+  - job_name: pushgateway      # Playwright 브라우저 체감 지연
+    honor_labels: true         # 보낸 쪽의 job·scenario 라벨 유지
+    static_configs:
+      - targets: ["pushgateway:9091"]
+
+  # - job_name: gpu            # dcgm-exporter 사용 시
+  #   static_configs:
+  #     - targets: ["dcgm-exporter:9400"]
+
+# k6 결과는 scrape가 아니라 k6가 직접 보냄 (remote write)
