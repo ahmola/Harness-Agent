@@ -6,6 +6,7 @@
 // - TARGET=hermes : k6 → Hermes → Ollama   (Harness 포함)
 //   TARGET=ollama : k6 → Ollama             (기준선, Hermes 오버헤드 비교용)
 import http from 'k6/http';
+import exec from 'k6/execution';
 import { check, sleep } from 'k6';
 import { Trend, Counter } from 'k6/metrics';
 
@@ -49,6 +50,22 @@ const PROMPTS = [
   '멀티스레드와 멀티프로세스를 언제 써야 하는지 예시와 함께 알려줘.',
 ];
 
+// 시작 전 한 번: 대상에 연결·인증이 되는지 확인. 실패하면 부하를 걸지 않고 바로 중단
+// (인증 실패 상태로 돌리면 401이 수 ms 만에 돌아와 초당 수백 건을 보내고, 결과도 의미가 없음)
+export function setup() {
+  const ep = ENDPOINTS[TARGET];
+  const modelsUrl = ep.url.replace('/chat/completions', '/models');
+  const res = http.get(modelsUrl, { headers: ep.headers, tags: { name: 'preflight' } });
+  if (res.status === 401) {
+    exec.test.abort(
+      `${TARGET} 인증 실패(401). Hermes는 데이터 폴더의 .env(runtime/hermes/.env)에 있는 API_SERVER_KEY를 ` +
+      `compose 환경 변수보다 우선함 → 그 줄을 지우고 hermes 재시작 (README 트러블슈팅 참고)`);
+  }
+  if (res.status !== 200) {
+    exec.test.abort(`${TARGET} 연결 실패: ${modelsUrl} → status ${res.status}`);
+  }
+}
+
 export default function () {
   const ep = ENDPOINTS[TARGET];
   const body = JSON.stringify({
@@ -69,6 +86,7 @@ export default function () {
   });
   if (!ok) {
     llmErrors.add(1);
+    sleep(1);                                           // 실패가 빠르게 돌아와도 요청 간격 유지
     return;
   }
 
