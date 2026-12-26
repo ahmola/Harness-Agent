@@ -2,7 +2,7 @@
 # 전체 옵션: 컨테이너 안 /opt/hermes/cli-config.yaml.example
 
 model:
-  default: "qwen3:8b"                # .env의 OLLAMA_CHAT_MODEL과 같게
+  default: "llama3.1:8b"             # .env의 OLLAMA_CHAT_MODEL과 같게 (최대 컨텍스트 64k 이상 필요)
   provider: "custom"                 # OpenAI 호환 엔드포인트 (Ollama)
   base_url: "http://ollama:11434/v1"
   api_key: "ollama"                  # Ollama는 검사하지 않지만 빈 값이면 안 됨

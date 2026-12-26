@@ -28,6 +28,7 @@ services:
       OLLAMA_MAX_QUEUE: ${OLLAMA_MAX_QUEUE}           # 대기열 상한. 넘치면 503
       OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE}         # 마지막 요청 후 모델을 메모리에 유지하는 시간
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH} # 컨텍스트 길이. 클수록 메모리 사용 증가
+      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL}         # healthcheck에서 사용
     # 서버를 띄운 뒤 모델이 디스크에 없으면 받음 (이미 있으면 건너뜀)
     entrypoint:
       - sh
@@ -37,6 +38,13 @@ services:
         until ollama list > /dev/null 2>&1; do sleep 1; done
         ollama show "${OLLAMA_CHAT_MODEL}" > /dev/null 2>&1 || ollama pull "${OLLAMA_CHAT_MODEL}"
         wait
+    # 모델이 디스크에 있어야 healthy → Hermes가 이때부터 시작
+    healthcheck:
+      test: ["CMD-SHELL", "ollama show \"$${OLLAMA_CHAT_MODEL}\" > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60m                               # 첫 다운로드 시간 (이 동안의 실패는 무시)
     volumes:
       - ollama_data:/root/.ollama                     # 모델 파일 (재시작해도 유지)
     # NVIDIA GPU 사용 시 주석 해제
@@ -53,7 +61,16 @@ services:
     image: nousresearch/hermes-agent:v1.0.8           # config 스키마와 맞추기 위해 버전 고정
     restart: unless-stopped
     command: gateway run
-    depends_on: [ollama]
+    depends_on:
+      ollama:
+        condition: service_healthy                    # 모델 다운로드가 끝난 뒤 시작
+    # API 서버가 응답해야 healthy → 부하 테스트 도구가 이때부터 시작
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8642/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
     ports:
       - 127.0.0.1:8642:8642                           # OpenAI 호환 API
     environment:
@@ -78,7 +95,9 @@ services:
   #     HERMES_BASE_URL: http://hermes:8642/v1
   #     HERMES_API_KEY: ${HERMES_API_KEY}
   #   ports: ["127.0.0.1:8080:8080"]
-  #   depends_on: [hermes]
+  #   depends_on:
+  #     hermes:
+  #       condition: service_healthy
   #
   # mcp-server:          # 도구: query_data (읽기 전용). 도구 호출이 섞인 실제 에이전트 부하 재현
   #   build: ./llm/mcp-server
