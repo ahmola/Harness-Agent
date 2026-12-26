@@ -122,7 +122,7 @@ API 키를 바꾼 뒤 k6 요청이 모두 401로 거절됐습니다. k6는 매�
 요구사항: Docker, Docker Compose, (권장) NVIDIA GPU
 
 ```bash
-cp .env.example .env   # CHANGEME 값 수정 (HERMES_API_KEY는 16자 이상)
+cp .env.example .env   # 로컬 기본값이 채워져 있어 그대로 실행 가능
 docker compose up -d   # 첫 실행 시 Ollama가 모델을 받음 (약 5GB). 다운로드가 끝나야 Hermes가 시작됨
 ```
 
