@@ -1,6 +1,6 @@
 # System Observability: 부하 테스트 중 시스템 지표 수집과 시각화
 #   Prometheus : 지표 저장. k6 결과도 remote write로 받음
-#   Grafana    : 대시보드 (http://localhost:3001)
+#   Grafana    : 대시보드 (http://localhost:3001, "LLM 서비스 부하 테스트" 자동 등록)
 #   cAdvisor   : 컨테이너별 CPU·메모리 (Ollama, Hermes 등)
 #   Pushgateway: Playwright(브라우저 체감 지연) 결과를 받아 Prometheus에 전달
 
@@ -27,7 +27,8 @@ services:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
     volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro   # Prometheus 데이터소스 자동 등록
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro   # 데이터소스·대시보드 자동 등록
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro       # 대시보드 JSON
       - grafana_data:/var/lib/grafana
 
   pushgateway:

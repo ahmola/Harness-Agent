@@ -55,7 +55,7 @@ flowchart LR
 | | Hermes Agent | 에이전트 루프, 도구 호출. OpenAI 호환 API |
 | | MCP Server | 도구 호출이 섞인 실제 에이전트 부하 재현 |
 | | Ollama | 로컬 모델 서빙 (`qwen3:8b`) |
-| **측정** | Prometheus + Grafana | k6 결과, 브라우저 체감 지연, API 지표, 컨테이너·GPU 지표를 한 화면에서 비교 |
+| **측정** | Prometheus + Grafana | k6 결과, 브라우저 체감 지연, API 지표, 컨테이너·GPU 지표를 **대시보드 하나**에서 비교 (자동 등록) |
 | **선택** | Langfuse | 느린 요청이 LLM 호출·도구 호출 중 어디서 시간을 썼는지 분석. 컨테이너 6개·메모리 4GB 이상을 써서 같은 머신에서 함께 돌리면 측정이 왜곡되므로 기본 구성에서 제외하고 분석할 때만 실행 |
 
 ## 측정 지표
@@ -127,7 +127,7 @@ docker compose run --rm -e SCENARIO=k6-10vus playwright              # k6 부하
 
 | 서비스 | 주소 |
 |---|---|
-| Grafana | http://localhost:3001 |
+| Grafana | http://localhost:3001 (대시보드: "LLM 서비스 부하 테스트") |
 | Prometheus | http://localhost:9090 |
 | Pushgateway | http://localhost:9091 |
 | Hermes API | http://localhost:8642/v1 |
