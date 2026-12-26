@@ -1,6 +1,13 @@
 apiVersion: 1
+
+# 예전 설정으로 만들어진 같은 이름의 데이터소스가 있으면 지우고 다시 만듦 (uid 충돌 방지)
+deleteDatasources:
+  - name: Prometheus
+    orgId: 1
+
 datasources:
   - name: Prometheus
+    uid: prometheus              # 대시보드 JSON이 이 uid로 참조
     type: prometheus
     url: http://prometheus:9090
     isDefault: true
