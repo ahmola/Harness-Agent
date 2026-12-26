@@ -54,7 +54,7 @@ flowchart LR
 | | API Server (FastAPI) | 진입점. 스트리밍 중계, 서버 측 지표 노출, 개선 실험 적용 |
 | | Hermes Agent | 에이전트 루프, 도구 호출. OpenAI 호환 API |
 | | MCP Server | 도구 호출이 섞인 실제 에이전트 부하 재현 |
-| | Ollama | 로컬 모델 서빙 (`qwen3:8b`) |
+| | Ollama | 로컬 모델 서빙 (`llama3.1:8b`) |
 | **측정** | Prometheus + Grafana | k6 결과, 브라우저 체감 지연, API 지표, 컨테이너·GPU 지표를 **대시보드 하나**에서 비교 (자동 등록) |
 | **선택** | Langfuse | 느린 요청이 LLM 호출·도구 호출 중 어디서 시간을 썼는지 분석. 컨테이너 6개·메모리 4GB 이상을 써서 같은 머신에서 함께 돌리면 측정이 왜곡되므로 기본 구성에서 제외하고 분석할 때만 실행 |
 
@@ -108,14 +108,27 @@ Hermes는 LLM이 답을 시작하기 전에 빈 첫 청크를 바로 보냅니�
 **Hermes가 시작할 때 설정 파일을 고쳐 씀**
 마운트한 `config.yaml`을 Hermes가 스키마 마이그레이션하며 수정해 git 변경이 생겼습니다. 이미지 버전을 고정하고 스키마 버전을 맞춰 해결했습니다.
 
+**모델의 최대 컨텍스트가 Hermes 최소 요구(64k)보다 작음**
+처음 고른 `qwen3:8b`는 최대 컨텍스트가 40,960 토큰이라, `OLLAMA_CONTEXT_LENGTH=65536`으로 설정해도 Ollama가 모델 최대값으로 낮춰 띄웠습니다. Hermes는 시작 시 64k 미만을 거부하고, 대화 화면에는 "conversation has grown too long"으로만 표시돼 원인을 찾기 어려웠습니다. 설정값이 아니라 모델이 실제로 제공하는 값을 확인해야 했고, 최대 컨텍스트 128k인 `llama3.1:8b`로 바꿨습니다.
+
+**모델 다운로드 전에 테스트가 시작됨**
+Hermes가 Ollama 컨테이너 시작만 기다려서, 모델을 받는 중에 실행한 부하 테스트가 전부 실패로 집계됐습니다. healthcheck로 Ollama(모델이 디스크에 있음) → Hermes(API 응답) → k6·Playwright 순서가 보장되게 했습니다.
+
+**`.env`를 바꿔도 실행 중인 컨테이너에는 반영되지 않음**
+API 키를 바꾼 뒤 k6 요청이 모두 401로 거절됐습니다. k6는 매번 새로 만들어져 새 키를 읽지만, Hermes는 처음 만들어질 때의 키를 그대로 갖고 있었습니다. `docker compose up -d --force-recreate hermes`로 컨테이너를 다시 만들어 해결했습니다.
+
 ## 빠른 시작
 
 요구사항: Docker, Docker Compose, (권장) NVIDIA GPU
 
 ```bash
 cp .env.example .env   # CHANGEME 값 수정 (HERMES_API_KEY는 16자 이상)
-docker compose up -d   # 첫 실행 시 Ollama가 모델을 받음 (수 GB)
+docker compose up -d   # 첫 실행 시 Ollama가 모델을 받음 (약 5GB). 다운로드가 끝나야 Hermes가 시작됨
 ```
+
+시작 순서는 healthcheck로 보장됩니다: Ollama(모델 준비) → Hermes(API 응답) → 부하 테스트 도구. 첫 실행의 `up -d`는 다운로드가 끝날 때까지 기다리며, 진행 상황은 `docker compose logs -f ollama`로 확인합니다.
+
+64k 컨텍스트로 띄우면 모델 외에 KV 캐시 메모리가 약 8GB 더 필요합니다(총 약 13GB). 부족하면 `.env`와 `llm/orchestration/hermes-config.yaml`의 모델을 `qwen3:4b`처럼 작은 모델(최대 컨텍스트 64k 이상)로 바꿉니다.
 
 부하 테스트:
 
