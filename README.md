@@ -114,6 +114,14 @@ Hermes는 LLM이 답을 시작하기 전에 빈 첫 청크를 바로 보냅니�
 **모델 다운로드 전에 테스트가 시작됨**
 Hermes가 Ollama 컨테이너 시작만 기다려서, 모델을 받는 중에 실행한 부하 테스트가 전부 실패로 집계됐습니다. healthcheck로 Ollama(모델이 디스크에 있음) → Hermes(API 응답) → k6·Playwright 순서가 보장되게 했습니다.
 
+**Hermes 데이터 폴더의 `.env`가 compose 환경 변수를 덮어씀**
+키 해시가 Hermes 컨테이너와 k6에서 같은데도 k6 요청 24만 건이 모두 401로 거절됐습니다. Hermes는 시작할 때 데이터 폴더의 `.env`(`runtime/hermes/.env`)를 **환경 변수보다 우선해서** 읽습니다. 컨테이너 안에서 Hermes CLI를 직접 쓰는 동안 이 파일에 예전 키가 저장됐고, `printenv`로는 compose가 넣은 새 키만 보여서 원인이 가려졌습니다. 그 줄을 지우고 Hermes를 재시작해 해결했습니다. 또 인증이 실패한 채로 돌리면 401이 수 ms 만에 돌아와 초당 수백 건을 보내므로, k6 시작 전에 인증을 한 번 확인하고 실패하면 바로 중단하게 했습니다.
+
+```bash
+grep -n "^API_SERVER" runtime/hermes/.env            # 있으면 해당 줄 삭제
+docker compose restart hermes
+```
+
 **`.env`를 바꿔도 실행 중인 컨테이너에는 반영되지 않음**
 API 키를 바꾼 뒤 k6 요청이 모두 401로 거절됐습니다. k6는 매번 새로 만들어져 새 키를 읽지만, Hermes는 처음 만들어질 때의 키를 그대로 갖고 있었습니다. `docker compose up -d --force-recreate hermes`로 컨테이너를 다시 만들어 해결했습니다.
 
