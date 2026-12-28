@@ -162,7 +162,7 @@ k6 실행 스크립트가 `set: illegal option -o pipefail`, `^M: not found`로 
 Hermes가 Ollama에 보내는 요청을 확인해 보니, 컨텍스트 크기를 지정하지 않고 모델 최대값(256k)을 기준으로 동작하는 것을 확인했습니다. Ollama는 `.env`의 64k로 동작하므로, 대화가 길어지면 Hermes가 요약하기 전에 Ollama에서 입력이 잘립니다. Hermes 설정에 `ollama_num_ctx: ${OLLAMA_CONTEXT_LENGTH}`를 넣어 두 값을 맞췄습니다. 이제 요청마다 `num_ctx: 65536`을 함께 보냅니다.
 
 **하위 폴더의 compose 파일이 `.env`를 읽지 못함**
-Langfuse를 `-f llm/observability/compose.yaml`로 띄우자 Postgres(`superuser password is not specified`), MinIO(`Missing credential`), Redis(`wrong number of arguments`)가 함께 실패했습니다. Compose는 `.env`를 실행 위치가 아니라 지정한 compose 파일의 폴더에서 찾아서, 루트의 `.env`를 읽지 못하고 비밀번호가 모두 빈 값이 됐습니다. 도메인별 파일은 그대로 두고, 루트 `compose.yaml`이 include로 모아 profile로 골라 띄우게 바꿨습니다. 명령이 항상 루트에서 실행되니 `--env-file` 없이도 `.env`를 읽습니다.
+Langfuse를 `-f llm/observability/compose.yaml`로 띄우자 Postgres(`superuser password is not specified`), MinIO(`Missing credential`), Redis(`wrong number of arguments`)가 함께 실패했습니다. Compose는 `.env`를 실행 위치가 아니라 지정한 compose 파일의 폴더에서 찾아서, 루트의 `.env`를 읽지 못하고 비밀번호가 모두 빈 값이 됐습니다. 도메인별 파일은 그대로 두고, 루트 `compose.yaml`이 include로 모아 profile로 골라 띄우게 바꿨습니다. 명령이 항상 루트에서 실행되니 `--env-file` 없이도 `.env`를 읽습니다. 그래도 `llm/observability` 폴더 안에서 실행하면 그 폴더의 파일만 읽혀 같은 오류가 납니다. 이때는 컨테이너를 만들기 전에 "레포 루트에서 실행하세요"라는 메시지로 바로 멈추게 했습니다(`${POSTGRES_PASSWORD:?...}`).
 
 **Langfuse가 뜨지 않음 (ClickHouse unhealthy)**
 최신 ClickHouse 이미지에서 셸과 `wget`이 빠져, `wget`으로 검사하던 헬스체크가 항상 실패했습니다. `clickhouse client`로 직접 확인하게 바꿨습니다.
