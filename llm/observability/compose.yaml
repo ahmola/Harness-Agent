@@ -4,7 +4,7 @@
 # 루트 compose.yaml이 include로 불러옴. profile langfuse를 지정했을 때만 실행
 #   docker compose --profile langfuse up -d
 #   같은 네트워크(harness-agent)에 붙어 Hermes가 langfuse-web으로 바로 전송
-#   컨테이너 6개·메모리 4GB 이상을 써서 부하 측정을 왜곡하므로 원인을 분석할 때만 실행
+#   컨테이너 6개·메모리 약 2.5GB를 써서 부하 측정을 왜곡하므로 원인을 분석할 때만, 모니터링 대신 실행
 
 x-langfuse-env: &langfuse-env
   NEXTAUTH_URL: http://localhost:3000
@@ -90,6 +90,8 @@ services:
     image: clickhouse/clickhouse-server:latest
     restart: unless-stopped
     user: "101:101"
+    # ClickHouse는 쓸 수 있는 메모리의 90%까지 잡음 → 상한을 걸어 Ollama가 밀려나지 않게 함 (Docker 메모리 8GB 기준)
+    mem_limit: 1536m
     environment:
       CLICKHOUSE_DB: default
       CLICKHOUSE_USER: clickhouse

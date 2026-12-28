@@ -8,13 +8,16 @@ Grafana가 "부하를 걸면 시스템이 **얼마나** 느려지나"를 보여�
 
 ## 실행
 
-루트 `compose.yaml`이 이 파일을 include로 불러오고, profile `langfuse`를 지정했을 때만 띄웁니다. 컨테이너 6개, 메모리 4GB 이상을 써서 Ollama와 같은 머신에서 함께 돌리면 부하 측정이 왜곡되기 때문에, **본 측정은 Langfuse 없이 하고 원인을 볼 때만 켭니다.** LLM 서비스와 같은 네트워크(`harness-agent`)에 붙어 Hermes가 `langfuse-web`으로 바로 보냅니다.
+루트 `compose.yaml`이 이 파일을 include로 불러오고, profile `langfuse`를 지정했을 때만 띄웁니다. 컨테이너 6개, 메모리 약 2.5GB(ClickHouse는 1.5GB로 상한)를 써서 Ollama와 같은 머신에서 함께 돌리면 부하 측정이 왜곡되기 때문에, **본 측정은 Langfuse 없이 하고 원인을 볼 때만 켭니다.** Docker 메모리가 8GB면 모니터링과 함께 띄울 여유가 없으니, 모니터링을 끄고 켭니다(루트 README의 메모리 표 참고). LLM 서비스와 같은 네트워크(`harness-agent`)에 붙어 Hermes가 `langfuse-web`으로 바로 보냅니다.
 
 레포 루트에서:
 
 ```bash
-docker compose --profile langfuse up -d   # http://localhost:3000
+docker compose stop prometheus grafana pushgateway cadvisor   # Docker 메모리 8GB면 모니터링을 먼저 끔
+docker compose --profile langfuse up -d                       # http://localhost:3000
 ```
+
+Langfuse를 켠 상태에서는 부하를 약하게 겁니다(`--vus 1`). 원인 분석에는 요청 몇 건이면 충분하고, 8GB에서는 여유가 거의 없습니다.
 
 이 폴더의 파일을 `-f`로 직접 지정하면 루트의 `.env`를 읽지 못해 Postgres·Redis·MinIO가 비밀번호 없이 시작하다 실패합니다.
 
