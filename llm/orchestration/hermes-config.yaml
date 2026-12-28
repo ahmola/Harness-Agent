@@ -10,5 +10,11 @@ model:
 agent:
   max_turns: 20                      # 한 턴의 도구 호출 반복 상한 (실행 예산)
 
+# 보조 LLM 호출 끄기: 세션마다 제목을 만들려고 같은 Ollama에 요청을 한 번 더 보냄
+#   → 부하 테스트에서는 요청마다 새 세션이라 LLM 호출이 두 배가 되고, 본 요청과 자리를 다퉈 측정이 왜곡됨
+auxiliary:
+  title_generation:
+    enabled: false
+
 # Hermes가 관리하는 스키마 버전. 이미지 버전(v1.0.8)과 맞춰 두면 시작할 때 이 파일을 고쳐 쓰지 않음
 _config_version: 60
