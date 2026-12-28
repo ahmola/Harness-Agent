@@ -30,7 +30,9 @@ services:
       hermes:
         condition: service_healthy                  # 모델 준비 전에 측정하면 결과가 전부 실패로 왜곡됨
     user: "${HERMES_UID}:${HERMES_GID}"             # 결과 파일을 호스트 사용자 소유로 생성
-    entrypoint: ["sh", "/scripts/run.sh"]           # k6 실행 + 결과를 ./results 에 텍스트로 저장
+    # k6 실행 + 결과를 ./results 에 텍스트로 저장
+    # 실행 전 줄 끝의 \r을 지움: Windows에서 CRLF로 받은 파일이어도 그대로 동작
+    entrypoint: ["sh", "-c", "tr -d '\\r' < /scripts/run.sh > /tmp/run.sh && exec sh /tmp/run.sh \"$$@\"", "run.sh"]
     volumes:
       - ./k6:/scripts:ro
       - ./results:/results                          # 결과 파일 (git 제외)
