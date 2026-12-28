@@ -137,6 +137,13 @@ API 경로의 도구 정의를 뺀 뒤에도 Hermes CLI에서는 여전히 느�
 **컨테이너 CPU·메모리가 수집되지 않음 (cAdvisor)**
 cAdvisor가 `failed to identify the read-write layer ID` 오류를 반복하며 컨테이너를 수집에서 뺐습니다. 최근 Docker 엔진은 이미지를 containerd 저장소에 두는 것이 기본값인데, cAdvisor v0.52는 예전 저장 경로(`image/overlay2`)만 읽기 때문입니다. 엔진 설정을 바꾸지 않고 cAdvisor를 v0.55로 올리고, 설치 방식마다 다른 containerd 소켓 위치를 찾아 넘겨 해결했습니다. 처음에는 패널이 비는 원인을 "중첩 컨테이너 환경이라서"로 잘못 판단했는데, 같은 저장 방식을 쓰는 환경에서 오류를 재현해 진짜 원인을 확인했습니다.
 
+**Windows에서 받은 셸 스크립트가 컨테이너 안에서 실행되지 않음**
+k6 실행 스크립트가 `set: illegal option -o pipefail`, `^M: not found`로 실패했습니다. Windows Git의 기본 설정(`core.autocrlf=true`)이 체크아웃할 때 줄 끝을 CRLF로 바꿔, 리눅스 컨테이너의 셸이 `\r`을 명령의 일부로 읽은 것입니다. `.gitattributes`로 모든 텍스트 파일을 LF로 체크아웃하게 고정했습니다. 이미 받은 파일은 지우고 다시 받아야 바뀝니다.
+
+```bash
+rm loadtest/k6/run.sh && git checkout -- loadtest/k6/run.sh
+```
+
 **Hermes의 보조 LLM 호출(세션 제목 생성)이 본 요청과 자리를 다툼**
 Hermes는 첫 응답 뒤 세션 제목을 만들려고 같은 Ollama에 요청을 한 번 더 보냅니다. `OLLAMA_NUM_PARALLEL=1`이면 본 요청이 자리를 차지하는 동안 이 요청이 대기하다 30초 타임아웃으로 실패했습니다. 부하 테스트에서는 요청마다 새 세션이라 LLM 호출이 두 배가 되어 측정이 왜곡되므로, `hermes-config.yaml`에서 `auxiliary.title_generation.enabled: false`로 껐습니다.
 
