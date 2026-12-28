@@ -6,6 +6,9 @@ model:
   provider: "custom"                 # OpenAI 호환 엔드포인트 (Ollama)
   base_url: "http://ollama:11434/v1"
   api_key: "ollama"                  # Ollama는 검사하지 않지만 빈 값이면 안 됨
+  # Ollama가 실제로 쓰는 컨텍스트 크기를 알려줌 (.env의 OLLAMA_CONTEXT_LENGTH)
+  #   없으면 Hermes는 모델 최대값(256k)으로 알고, 대화가 길어져도 요약하지 않다가 Ollama에서 입력이 잘림
+  ollama_num_ctx: ${OLLAMA_CONTEXT_LENGTH}
 
 agent:
   max_turns: 20                      # 한 턴의 도구 호출 반복 상한 (실행 예산)
@@ -23,5 +26,13 @@ auxiliary:
 platform_toolsets:
   api_server: []
 
+# Langfuse 플러그인: 설치했을 때만 동작 (설치 방법은 llm/observability/README.md)
+#   `hermes plugins enable`은 이 파일을 고쳐 쓰려다 실패하므로(파일 단위 마운트) 여기서 미리 켜 둠
+plugins:
+  enabled:
+    - langfuse
+
 # Hermes가 관리하는 스키마 버전. 이미지 버전(v1.0.8)과 맞춰 두면 시작할 때 이 파일을 고쳐 쓰지 않음
 _config_version: 60
+_left_core_installed:
+  - langfuse

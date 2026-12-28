@@ -17,7 +17,7 @@
   "panels": [
     {
       "type": "row",
-      "title": "부하 개요 (k6)",
+      "title": "핵심 지표 (k6)",
       "id": 1,
       "collapsed": false,
       "gridPos": {
@@ -38,7 +38,7 @@
       },
       "gridPos": {
         "h": 5,
-        "w": 6,
+        "w": 4,
         "x": 0,
         "y": 1
       },
@@ -54,7 +54,12 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
         "overrides": []
       },
       "options": {
@@ -64,9 +69,10 @@
           ]
         },
         "colorMode": "value",
-        "graphMode": "area"
+        "graphMode": "area",
+        "textMode": "auto"
       },
-      "description": "k6 가상 사용자 수"
+      "description": "k6 가상 사용자 수 (부하의 크기)"
     },
     {
       "type": "stat",
@@ -78,8 +84,8 @@
       },
       "gridPos": {
         "h": 5,
-        "w": 6,
-        "x": 6,
+        "w": 4,
+        "x": 4,
         "y": 1
       },
       "targets": [
@@ -88,14 +94,19 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(k6_llm_requests_total[1m]))",
+          "expr": "sum(rate(k6_llm_requests_total[1m])) * 60",
           "legendFormat": "",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps"
+          "unit": "suffix: 건/분",
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
         },
         "overrides": []
       },
@@ -106,13 +117,14 @@
           ]
         },
         "colorMode": "value",
-        "graphMode": "area"
+        "graphMode": "area",
+        "textMode": "auto"
       },
-      "description": "초당 완료된 채팅 요청 수 (시작 전 인증 확인 요청 제외)"
+      "description": "분당 완료된 채팅 요청 수. 동시 사용자를 늘려도 그대로면 처리 능력의 한계"
     },
     {
       "type": "stat",
-      "title": "성공률",
+      "title": "오류율",
       "id": 4,
       "datasource": {
         "type": "prometheus",
@@ -120,7 +132,66 @@
       },
       "gridPos": {
         "h": 5,
-        "w": 6,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(k6_llm_errors_total) or vector(0)) / sum(k6_llm_requests_total)",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.05
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "description": "HTTP 오류 + 스트림 안의 오류(finish_reason=error) / 전체 요청. Hermes는 실패해도 HTTP 200을 주므로 스트림까지 검사"
+    },
+    {
+      "type": "stat",
+      "title": "평균 응답 시간",
+      "id": 5,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
         "x": 12,
         "y": 1
       },
@@ -130,32 +201,17 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "1 - (sum(k6_llm_errors_total) or vector(0)) / sum(k6_llm_requests_total)",
+          "expr": "max(k6_llm_duration_avg)",
           "legendFormat": "",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit",
-          "min": 0,
-          "max": 1,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 0.9
-              },
-              {
-                "color": "green",
-                "value": 0.95
-              }
-            ]
+          "unit": "s",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
           }
         },
         "overrides": []
@@ -167,22 +223,23 @@
           ]
         },
         "colorMode": "value",
-        "graphMode": "area"
+        "graphMode": "area",
+        "textMode": "auto"
       },
-      "description": "요청 기준 성공률. 상태 코드가 200이어도 스트림 안에서 실패(finish_reason: error)하면 실패로 집계"
+      "description": "요청 전송 → 응답 완료. 대기열에서 기다린 시간 포함"
     },
     {
       "type": "stat",
-      "title": "LLM 오류",
-      "id": 5,
+      "title": "p95 응답 시간",
+      "id": 6,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "h": 5,
-        "w": 6,
-        "x": 18,
+        "w": 4,
+        "x": 16,
         "y": 1
       },
       "targets": [
@@ -191,25 +248,17 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(k6_llm_errors_total) or vector(0)",
+          "expr": "max(k6_llm_duration_p95)",
           "legendFormat": "",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 1
-              }
-            ]
+          "unit": "s",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
           }
         },
         "overrides": []
@@ -221,14 +270,71 @@
           ]
         },
         "colorMode": "value",
-        "graphMode": "area"
+        "graphMode": "area",
+        "textMode": "auto"
       },
-      "description": "HTTP 200이어도 스트림 안에서 실패한 요청 포함"
+      "description": "요청 20건 중 가장 느린 1건 수준. 사용자가 체감하는 최악에 가까운 지연"
+    },
+    {
+      "type": "stat",
+      "title": "요청당 토큰",
+      "id": 7,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(k6_llm_prompt_tokens_total) / sum(k6_llm_requests_total)",
+          "legendFormat": "입력",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(k6_llm_completion_tokens_total) / sum(k6_llm_requests_total)",
+          "legendFormat": "출력",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value_and_name"
+      },
+      "description": "요청 크기. 입력이 크면 첫 토큰까지 오래 걸림 (시스템 프롬프트·도구 정의). 구성은 Langfuse에서 확인"
     },
     {
       "type": "row",
-      "title": "서버 응답 시간 (k6)",
-      "id": 6,
+      "title": "추이",
+      "id": 8,
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -240,15 +346,15 @@
     },
     {
       "type": "timeseries",
-      "title": "응답 시간 p50 / p95 (대기열 대기 포함)",
-      "id": 7,
+      "title": "응답 시간 평균 / p95 (대기열 대기 포함)",
+      "id": 9,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
         "y": 7
       },
@@ -258,8 +364,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (target) (k6_llm_duration_p50)",
-          "legendFormat": "p50 {{target}}",
+          "expr": "max by (target) (k6_llm_duration_avg)",
+          "legendFormat": "평균 {{target}}",
           "refId": "A"
         },
         {
@@ -275,13 +381,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "auto",
-            "pointSize": 5,
-            "spanNulls": true
-          }
+          "min": 0
         },
         "overrides": []
       },
@@ -294,69 +394,20 @@
           "mode": "multi"
         }
       },
-      "description": "요청 → 응답 완료. 동시 사용자가 처리 용량을 넘으면 대기열 대기 시간이 대부분을 차지. target: hermes / ollama"
-    },
-    {
-      "type": "timeseries",
-      "title": "첫 바이트까지 시간 p95 (Ollama 직접만)",
-      "id": 8,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 7
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max by (target) (k6_llm_ttfb_p95)",
-          "legendFormat": "{{target}}",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "auto",
-            "pointSize": 5,
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "description": "TARGET=ollama일 때만 기록 (≈ 대기 + TTFT). Hermes는 빈 첫 청크를 즉시 보내 의미가 없음. 요청 1건의 TTFT는 smoke 점검 참고"
+      "description": "동시 사용자가 늘 때 응답 시간이 함께 늘면 대기열, 자원 사용이 한계에 붙어 있으면 자원 부족"
     },
     {
       "type": "timeseries",
       "title": "출력 토큰 처리량 (시스템 전체)",
-      "id": 9,
+      "id": 10,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
+        "w": 12,
+        "x": 12,
         "y": 7
       },
       "targets": [
@@ -373,13 +424,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "none",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "auto",
-            "pointSize": 5,
-            "spanNulls": true
-          }
+          "min": 0
         },
         "overrides": []
       },
@@ -392,12 +437,12 @@
           "mode": "multi"
         }
       },
-      "description": "초당 생성된 출력 토큰 수 (응답의 usage 기준). 동시 사용자를 늘려도 이 값이 오르지 않으면 처리 용량의 한계"
+      "description": "초당 생성한 출력 토큰. 모델의 실제 생산량으로, 동시 사용자를 늘려도 그대로면 모델이 병목"
     },
     {
       "type": "row",
-      "title": "사용자 체감 지연 (Playwright)",
-      "id": 10,
+      "title": "자원 사용 (cAdvisor)",
+      "id": 11,
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -408,61 +453,8 @@
       "panels": []
     },
     {
-      "type": "bargauge",
-      "title": "체감 TTFT (전송 → 첫 글자 표시)",
-      "id": 11,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 16
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "browser_ttft_seconds{quantile=\"0.50\"}",
-          "legendFormat": "p50 {{scenario}}",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "browser_ttft_seconds{quantile=\"0.95\"}",
-          "legendFormat": "p95 {{scenario}}",
-          "refId": "B"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "min": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "orientation": "horizontal",
-        "displayMode": "gradient",
-        "showUnfilled": true,
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "description": "scenario별 비교: baseline(부하 없음) vs k6 부하 중"
-    },
-    {
-      "type": "bargauge",
-      "title": "체감 완료 시간 (전송 → 답변 완료)",
+      "type": "timeseries",
+      "title": "컨테이너 CPU",
       "id": 12,
       "datasource": {
         "type": "prometheus",
@@ -471,248 +463,8 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
+        "x": 0,
         "y": 16
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "browser_complete_seconds{quantile=\"0.50\"}",
-          "legendFormat": "p50 {{scenario}}",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "browser_complete_seconds{quantile=\"0.95\"}",
-          "legendFormat": "p95 {{scenario}}",
-          "refId": "B"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "min": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "orientation": "horizontal",
-        "displayMode": "gradient",
-        "showUnfilled": true,
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
-      "type": "row",
-      "title": "API Server (구현 후 표시)",
-      "id": 13,
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 24
-      },
-      "panels": []
-    },
-    {
-      "type": "timeseries",
-      "title": "TTFT p50 / p95 (첫 내용 청크)",
-      "id": 14,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 25
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(llm_ttft_seconds_bucket[1m])))",
-          "legendFormat": "p50",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(llm_ttft_seconds_bucket[1m])))",
-          "legendFormat": "p95",
-          "refId": "B"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "auto",
-            "pointSize": 5,
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "처리 중 요청 수",
-      "id": 15,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 25
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(llm_inflight_requests)",
-          "legendFormat": "in-flight",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "auto",
-            "pointSize": 5,
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "description": "동시 실행 제한 실험 시 대기열이 쌓이는지 확인"
-    },
-    {
-      "type": "timeseries",
-      "title": "토큰 처리량",
-      "id": 16,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 25
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(rate(llm_completion_tokens_total[1m]))",
-          "legendFormat": "출력 토큰/s",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(rate(llm_prompt_tokens_total[1m]))",
-          "legendFormat": "입력 토큰/s",
-          "refId": "B"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "auto",
-            "pointSize": 5,
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      }
-    },
-    {
-      "type": "row",
-      "title": "자원 사용",
-      "id": 17,
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 33
-      },
-      "panels": []
-    },
-    {
-      "type": "timeseries",
-      "title": "컨테이너 CPU",
-      "id": 18,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 34
       },
       "targets": [
         {
@@ -752,16 +504,16 @@
     {
       "type": "timeseries",
       "title": "컨테이너 메모리",
-      "id": 19,
+      "id": 13,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 34
+        "w": 12,
+        "x": 12,
+        "y": 16
       },
       "targets": [
         {
@@ -798,64 +550,127 @@
       }
     },
     {
-      "type": "timeseries",
-      "title": "GPU 사용률 / 메모리 (DCGM, 선택)",
-      "id": 20,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
+      "type": "row",
+      "title": "사용자 체감 지연 (Playwright 실행 시)",
+      "id": 16,
+      "collapsed": true,
       "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 34
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 24
       },
-      "targets": [
+      "panels": [
         {
+          "type": "bargauge",
+          "title": "체감 TTFT (전송 → 첫 글자 표시)",
+          "id": 14,
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "avg(DCGM_FI_DEV_GPU_UTIL)",
-          "legendFormat": "GPU 사용률 %",
-          "refId": "A"
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 25
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "browser_ttft_seconds{quantile=\"0.50\"}",
+              "legendFormat": "p50 {{scenario}}",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "browser_ttft_seconds{quantile=\"0.95\"}",
+              "legendFormat": "p95 {{scenario}}",
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "gradient",
+            "showUnfilled": true,
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "description": "scenario별 비교: baseline(부하 없음) vs k6 부하 중"
         },
         {
+          "type": "bargauge",
+          "title": "체감 완료 시간 (전송 → 답변 완료)",
+          "id": 15,
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(DCGM_FI_DEV_FB_USED)",
-          "legendFormat": "GPU 메모리 MiB",
-          "refId": "B"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "auto",
-            "pointSize": 5,
-            "spanNulls": true
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 25
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "browser_complete_seconds{quantile=\"0.50\"}",
+              "legendFormat": "p50 {{scenario}}",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "browser_complete_seconds{quantile=\"0.95\"}",
+              "legendFormat": "p95 {{scenario}}",
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "gradient",
+            "showUnfilled": true,
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
           }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
         }
-      },
-      "description": "dcgm-exporter를 켰을 때만 표시"
+      ]
     }
   ],
   "templating": {
     "list": []
-  }
+  },
+  "description": "k6 부하 테스트의 핵심 지표. 느린 요청의 원인(단계별 시간·입력 구성)은 Langfuse에서 분석"
 }
