@@ -49,4 +49,4 @@ docker compose run --rm -e SCENARIO=k6-10vus playwright              # 같은 �
 
 ## 시작 전 확인 (k6 `setup`)
 
-부하를 걸기 전에 대상의 `/v1/models`를 한 번 호출합니다. 401이나 연결 실패면 요청 1건만 보내고 원인과 함께 바로 중단합니다. Hermes의 401은 대부분 `runtime/hermes/.env`에 남은 예전 `API_SERVER_KEY` 때문입니다(루트 README 트러블슈팅 참고).
+부하를 걸기 전에 대상의 `/v1/models`를 한 번 호출합니다. 401이나 연결 실패면 요청 1건만 보내고 원인과 함께 바로 중단합니다. Hermes의 401은 대부분 Hermes 데이터 폴더의 `.env`(`/opt/data/.env`)에 남은 예전 `API_SERVER_KEY` 때문입니다(루트 README 트러블슈팅 참고).

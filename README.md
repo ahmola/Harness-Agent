@@ -115,12 +115,16 @@ Hermes는 LLM이 답을 시작하기 전에 빈 첫 청크를 바로 보냅니�
 Hermes가 Ollama 컨테이너 시작만 기다려서, 모델을 받는 중에 실행한 부하 테스트가 전부 실패로 집계됐습니다. healthcheck로 Ollama(모델이 디스크에 있음) → Hermes(API 응답) → k6·Playwright 순서가 보장되게 했습니다.
 
 **Hermes 데이터 폴더의 `.env`가 compose 환경 변수를 덮어씀**
-키 해시가 Hermes 컨테이너와 k6에서 같은데도 k6 요청 24만 건이 모두 401로 거절됐습니다. Hermes는 시작할 때 데이터 폴더의 `.env`(`runtime/hermes/.env`)를 **환경 변수보다 우선해서** 읽습니다. 컨테이너 안에서 Hermes CLI를 직접 쓰는 동안 이 파일에 예전 키가 저장됐고, `printenv`로는 compose가 넣은 새 키만 보여서 원인이 가려졌습니다. 그 줄을 지우고 Hermes를 재시작해 해결했습니다. 또 인증이 실패한 채로 돌리면 401이 수 ms 만에 돌아와 초당 수백 건을 보내므로, k6 시작 전에 인증을 한 번 확인하고 실패하면 바로 중단하게 했습니다.
+키 해시가 Hermes 컨테이너와 k6에서 같은데도 k6 요청 24만 건이 모두 401로 거절됐습니다. Hermes는 시작할 때 데이터 폴더의 `.env`(`/opt/data/.env`)를 **환경 변수보다 우선해서** 읽습니다. 컨테이너 안에서 Hermes CLI를 직접 쓰는 동안 이 파일에 예전 키가 저장됐고, `printenv`로는 compose가 넣은 새 키만 보여서 원인이 가려졌습니다. 그 줄을 지우고 Hermes를 재시작해 해결했습니다. 또 인증이 실패한 채로 돌리면 401이 수 ms 만에 돌아와 초당 수백 건을 보내므로, k6 시작 전에 인증을 한 번 확인하고 실패하면 바로 중단하게 했습니다.
 
 ```bash
-grep -n "^API_SERVER" runtime/hermes/.env            # 있으면 해당 줄 삭제
+docker compose exec hermes grep -n "^API_SERVER" /opt/data/.env                  # 있으면 해당 줄 삭제
+docker compose exec hermes sed -i "/^API_SERVER_KEY=/d" /opt/data/.env
 docker compose restart hermes
 ```
+
+**Hermes 상태 DB(SQLite)가 호스트 폴더에 있으면 동시 쓰기가 느려짐**
+처음에는 Hermes 데이터 폴더를 호스트 폴더(`./runtime/hermes`)에 연결했습니다. Docker Desktop은 호스트 폴더를 VM 경계 너머로 공유하기 때문에, Hermes가 DB 손상을 막으려고 SQLite WAL 대신 `journal_mode=DELETE`로 바꿨습니다. 이 모드는 쓰기를 하나씩 처리해서, 요청마다 세션을 기록하는 부하 테스트에서 병목이 될 수 있습니다. Docker named volume(`hermes_data`)으로 옮겨 WAL을 유지했습니다.
 
 **Hermes의 보조 LLM 호출(세션 제목 생성)이 본 요청과 자리를 다툼**
 Hermes는 첫 응답 뒤 세션 제목을 만들려고 같은 Ollama에 요청을 한 번 더 보냅니다. `OLLAMA_NUM_PARALLEL=1`이면 본 요청이 자리를 차지하는 동안 이 요청이 대기하다 30초 타임아웃으로 실패했습니다. 부하 테스트에서는 요청마다 새 세션이라 LLM 호출이 두 배가 되어 측정이 왜곡되므로, `hermes-config.yaml`에서 `auxiliary.title_generation.enabled: false`로 껐습니다.
