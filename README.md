@@ -122,6 +122,9 @@ grep -n "^API_SERVER" runtime/hermes/.env            # 있으면 해당 줄 삭�
 docker compose restart hermes
 ```
 
+**Hermes의 보조 LLM 호출(세션 제목 생성)이 본 요청과 자리를 다툼**
+Hermes는 첫 응답 뒤 세션 제목을 만들려고 같은 Ollama에 요청을 한 번 더 보냅니다. `OLLAMA_NUM_PARALLEL=1`이면 본 요청이 자리를 차지하는 동안 이 요청이 대기하다 30초 타임아웃으로 실패했습니다. 부하 테스트에서는 요청마다 새 세션이라 LLM 호출이 두 배가 되어 측정이 왜곡되므로, `hermes-config.yaml`에서 `auxiliary.title_generation.enabled: false`로 껐습니다.
+
 **`.env`를 바꿔도 실행 중인 컨테이너에는 반영되지 않음**
 API 키를 바꾼 뒤 k6 요청이 모두 401로 거절됐습니다. k6는 매번 새로 만들어져 새 키를 읽지만, Hermes는 처음 만들어질 때의 키를 그대로 갖고 있었습니다. `docker compose up -d --force-recreate hermes`로 컨테이너를 다시 만들어 해결했습니다.
 
