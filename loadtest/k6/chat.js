@@ -58,7 +58,7 @@ export function setup() {
   const res = http.get(modelsUrl, { headers: ep.headers, tags: { name: 'preflight' } });
   if (res.status === 401) {
     exec.test.abort(
-      `${TARGET} 인증 실패(401). Hermes는 데이터 폴더의 .env(runtime/hermes/.env)에 있는 API_SERVER_KEY를 ` +
+      `${TARGET} 인증 실패(401). Hermes는 데이터 폴더의 .env(/opt/data/.env)에 있는 API_SERVER_KEY를 ` +
       `compose 환경 변수보다 우선함 → 그 줄을 지우고 hermes 재시작 (README 트러블슈팅 참고)`);
   }
   if (res.status !== 200) {

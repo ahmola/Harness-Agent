@@ -85,7 +85,7 @@ services:
       HERMES_LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
       HERMES_LANGFUSE_ENV: local
     volumes:
-      - ./runtime/hermes:/opt/data                                    # 세션, 메모리, 로그 (git 제외)
+      - hermes_data:/opt/data                                         # 세션·상태 DB (SQLite). named volume이어야 Docker Desktop에서도 WAL 사용
       - ./llm/orchestration/hermes-config.yaml:/opt/data/config.yaml  # 모델·실행 예산·MCP 설정
 
   # ─── 구현 예정 (코드 작성 후 주석 해제) ───
@@ -109,3 +109,4 @@ services:
 
 volumes:
   ollama_data:
+  hermes_data:
