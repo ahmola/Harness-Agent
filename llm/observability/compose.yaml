@@ -1,6 +1,10 @@
 # LLM Observability: Langfuse self-host 구성
 # 공식 구성(web, worker, Postgres, ClickHouse, Redis, MinIO)을 단순화한 것
-# compose.yaml에서 include로 함께 실행됨
+#
+# 실행 (레포 루트에서): docker compose -f llm/observability/compose.yaml --env-file .env up -d
+#   LLM 서비스(compose.yaml)와 같은 네트워크(harness-agent)에 붙어 Hermes가 langfuse-web으로 바로 전송
+#   컨테이너 6개·메모리 4GB 이상을 써서 부하 측정을 왜곡하므로 원인을 분석할 때만 실행
+name: harness-agent
 
 x-langfuse-env: &langfuse-env
   NEXTAUTH_URL: http://localhost:3000
@@ -89,7 +93,8 @@ services:
       - clickhouse_data:/var/lib/clickhouse
       - clickhouse_logs:/var/log/clickhouse-server
     healthcheck:
-      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      # 최신 이미지에는 sh·wget이 없어 clickhouse 바이너리로 직접 확인
+      test: ["CMD", "clickhouse", "client", "--user", "clickhouse", "--password", "${CLICKHOUSE_PASSWORD}", "--query", "SELECT 1"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -128,3 +133,9 @@ volumes:
   clickhouse_logs:
   redis_data:
   minio_data:
+
+# 세 compose 파일(LLM 서비스·모니터링·Langfuse)이 같은 네트워크에 붙도록 이름을 고정
+#   서비스끼리 이름으로 연결 (hermes → langfuse-web, k6 → prometheus, prometheus → cadvisor)
+networks:
+  default:
+    name: harness-agent

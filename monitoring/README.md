@@ -9,11 +9,21 @@ Stack: Prometheus, Grafana, cAdvisor, Pushgateway (+ GPU 사용 시 DCGM exporte
 | Pushgateway | Playwright 결과를 받아 Prometheus에 전달 | http://localhost:9091 |
 | cAdvisor | 컨테이너별 CPU·메모리 | (내부) |
 
+## 실행
+
+별도 compose로 분리돼 있습니다. LLM 서비스와 같은 네트워크(`harness-agent`)에 붙어 Ollama·Hermes 컨테이너를 수집하고, k6 결과를 받습니다. 레포 루트에서:
+
+```bash
+docker compose -f monitoring/compose.yaml --env-file .env up -d
+```
+
+k6보다 먼저 띄워야 결과가 Grafana에 남습니다. 꺼져 있으면 k6는 테스트를 계속하지만 Prometheus 전송 오류를 출력합니다.
+
 ## 수집 대상
 
 | 대상 | 지표 |
 |---|---|
-| k6 | 요청 수, 실패율, 응답 시간, TTFB, 생성 속도 |
+| k6 | 요청 수, 오류 수, 응답 시간, 입력·출력 토큰 |
 | Playwright | 체감 TTFT, 체감 완료 시간 |
 | api-server | 서버 측 응답 시간, 동시 요청 수 (구현 예정) |
 | cAdvisor | Ollama·Hermes 컨테이너 CPU·메모리 |
@@ -23,12 +33,15 @@ Stack: Prometheus, Grafana, cAdvisor, Pushgateway (+ GPU 사용 시 DCGM exporte
 
 `grafana/dashboards/llm-load-test.json`이 Grafana 시작 시 자동 등록됩니다. 모든 지표가 Prometheus에 모이므로 한 화면에서 비교합니다.
 
+부하 테스트의 핵심 수치만 남겼습니다. 요청 하나의 내부(단계별 시간, 프롬프트)는 Grafana가 아니라 Langfuse에서 봅니다.
+
 | 영역 | 패널 | 출처 |
 |---|---|---|
-| 부하 개요 | 동시 사용자, 처리량, 성공률(요청 기준), LLM 오류 | k6 |
-| 서버 응답 시간 | 응답 시간 p50/p95, TTFB p95, 생성 속도 (`target`별: hermes / ollama) | k6 |
-| 사용자 체감 지연 | 체감 TTFT, 체감 완료 시간 (`scenario`별: baseline / 부하 중) | Playwright |
-| API Server | TTFT p50/p95, 처리 중 요청 수, 토큰 처리량 | API Server (구현 후 표시) |
-| 자원 사용 | 컨테이너 CPU·메모리, GPU 사용률·메모리 | cAdvisor, DCGM exporter |
+| 핵심 지표 | 동시 사용자, 처리량(건/분), 오류율, 평균·p95 응답 시간, 요청당 토큰(입력·출력) | k6 |
+| 추이 | 응답 시간 평균/p95, 출력 토큰 처리량 (`target`별: hermes / ollama) | k6 |
+| 자원 사용 | Ollama·Hermes 컨테이너 CPU·메모리 | cAdvisor |
+| 사용자 체감 지연 (접혀 있음) | 체감 TTFT, 체감 완료 시간 | Playwright (실행했을 때만) |
+
+뺀 것: GPU(GPU 없이 동작), 첫 바이트까지 시간(Hermes가 빈 청크를 먼저 보내 의미 없음), API Server 지표(구현할 때 추가)
 
 화면에서 수정할 수 있지만 재시작하면 파일 내용으로 돌아갑니다. 바꾼 내용을 남기려면 Grafana에서 JSON을 내보내 파일에 덮어씁니다.

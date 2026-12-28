@@ -55,8 +55,18 @@ flowchart LR
 | | Hermes Agent | 에이전트 루프, 도구 호출. OpenAI 호환 API |
 | | MCP Server | 도구 호출이 섞인 실제 에이전트 부하 재현 |
 | | Ollama | 로컬 모델 서빙 (`qwen3:4b` 2507 instruct, GPU 없이 CPU로 동작) |
-| **측정** | Prometheus + Grafana | k6 결과, 브라우저 체감 지연, API 지표, 컨테이너·GPU 지표를 **대시보드 하나**에서 비교 (자동 등록) |
-| **선택** | Langfuse | 느린 요청이 LLM 호출·도구 호출 중 어디서 시간을 썼는지 분석. 컨테이너 6개·메모리 4GB 이상을 써서 같은 머신에서 함께 돌리면 측정이 왜곡되므로 기본 구성에서 제외하고 분석할 때만 실행 |
+| **측정** | Prometheus + Grafana | k6 결과, 컨테이너 자원, 브라우저 체감 지연을 **대시보드 하나**에서 비교 (자동 등록) |
+| **원인 분석** | Langfuse | 요청 하나를 단계별로 쪼개 기록. 느린 요청이 어디서 시간을 썼는지, 입력이 왜 큰지 분석. 컨테이너 6개·메모리 4GB 이상을 써서 측정을 왜곡하므로 분석할 때만 실행 |
+
+### Grafana와 Langfuse의 역할
+
+| | Grafana (메트릭) | Langfuse (트레이스) |
+|---|---|---|
+| 질문 | 부하를 걸면 시스템이 **얼마나** 느려지나 | 그 요청은 **왜** 느렸나 |
+| 데이터 | 많은 요청을 합친 숫자와 추이 | 요청 하나의 단계와 내용 |
+| 볼 수 있는 범위 | Hermes 밖 (k6가 본 응답, 컨테이너 자원) | Hermes 안 (Hermes 자체 처리, LLM 호출, 실제 프롬프트) |
+
+일반 백엔드의 Prometheus와 분산 추적(Jaeger 등)의 관계와 같습니다. 요청마다 내용을 남기면 지표 저장소가 감당할 수 없어서 따로 둡니다.
 
 ## 측정 지표
 
@@ -70,6 +80,14 @@ flowchart LR
 | **체감 TTFT** | 전송 → 첫 글자가 **화면에 보일 때까지** | Playwright |
 | **체감 완료 시간** | 전송 → 답변이 모두 그려질 때까지 | Playwright |
 | 자원 사용 | CPU, 메모리, GPU 사용률 | cAdvisor, DCGM exporter |
+
+원인 분석용 지표 (Langfuse, Grafana로는 볼 수 없는 Hermes 내부):
+
+| 지표 | 보는 곳 | 개선으로 이어지는 예 |
+|---|---|---|
+| 요청 내부 단계별 시간 | trace의 `Hermes turn`(전체)과 `LLM call`(모델 호출) | 전체에서 모델 시간을 빼면 Hermes 자체 처리 시간. 크면 Hermes 설정, 작으면 모델·대기열 문제 |
+| 입력 토큰 구성 | `LLM call`의 입력(실제 프롬프트)과 입력 토큰 수 | 질문 14자에 입력 약 700토큰 중 대부분이 시스템 프롬프트(약 2,600자) |
+| 느린 요청 | Grafana에서 p95가 튄 시간대의 trace를 응답 시간 순으로 정렬 | 느린 요청만의 공통점(긴 출력, 여러 번의 LLM 호출, 대기)을 찾음 |
 
 ## 실험 계획
 
@@ -140,6 +158,15 @@ cAdvisor가 `failed to identify the read-write layer ID` 오류를 반복하며 
 **Windows에서 받은 셸 스크립트가 컨테이너 안에서 실행되지 않음**
 k6 실행 스크립트가 `set: illegal option -o pipefail`, `^M: not found`로 실패했습니다. Windows Git의 기본 설정(`core.autocrlf=true`)이 체크아웃할 때 줄 끝을 CRLF로 바꿔, 리눅스 컨테이너의 셸이 `\r`을 명령의 일부로 읽은 것입니다. `.gitattributes`로 모든 텍스트 파일을 LF로 체크아웃하게 고정했습니다. 다만 이미 받아 둔 파일은 pull만으로는 바뀌지 않아 같은 오류가 계속됐습니다. 그래서 k6 컨테이너가 실행 직전에 `\r`을 지우고 스크립트를 돌리게 해서, 파일 상태와 운영체제에 관계없이 동작하게 했습니다.
 
+**Hermes가 실제 컨텍스트 크기를 모름**
+Hermes가 Ollama에 보내는 요청을 확인해 보니, 컨텍스트 크기를 지정하지 않고 모델 최대값(256k)을 기준으로 동작하는 것을 확인했습니다. Ollama는 `.env`의 64k로 동작하므로, 대화가 길어지면 Hermes가 요약하기 전에 Ollama에서 입력이 잘립니다. Hermes 설정에 `ollama_num_ctx: ${OLLAMA_CONTEXT_LENGTH}`를 넣어 두 값을 맞췄습니다. 이제 요청마다 `num_ctx: 65536`을 함께 보냅니다.
+
+**Langfuse가 뜨지 않음 (ClickHouse unhealthy)**
+최신 ClickHouse 이미지에서 셸과 `wget`이 빠져, `wget`으로 검사하던 헬스체크가 항상 실패했습니다. `clickhouse client`로 직접 확인하게 바꿨습니다.
+
+**Hermes Langfuse 플러그인이 켜지지 않음**
+`hermes plugins enable`이 설정 파일을 고쳐 쓰려다 `Device or resource busy`로 실패합니다. 설정 파일을 파일 단위로 마운트해서 바꿔치기할 수 없기 때문입니다. 설정 파일에 `plugins.enabled`로 미리 켜 두고, 설치는 `--yes-deps`로 의존성까지 한 번에 받게 했습니다.
+
 **Hermes의 보조 LLM 호출(세션 제목 생성)이 본 요청과 자리를 다툼**
 Hermes는 첫 응답 뒤 세션 제목을 만들려고 같은 Ollama에 요청을 한 번 더 보냅니다. `OLLAMA_NUM_PARALLEL=1`이면 본 요청이 자리를 차지하는 동안 이 요청이 대기하다 30초 타임아웃으로 실패했습니다. 부하 테스트에서는 요청마다 새 세션이라 LLM 호출이 두 배가 되어 측정이 왜곡되므로, `hermes-config.yaml`에서 `auxiliary.title_generation.enabled: false`로 껐습니다.
 
@@ -150,10 +177,21 @@ API 키를 바꾼 뒤 k6 요청이 모두 401로 거절됐습니다. k6는 매�
 
 요구사항: Docker, Docker Compose, (권장) NVIDIA GPU
 
+compose 파일을 도메인별로 나눴습니다. 세 파일 모두 이름을 고정한 같은 네트워크(`harness-agent`)에 붙어, 따로 띄워도 서비스끼리 이름으로 연결됩니다(Hermes → `langfuse-web`, k6 → `prometheus`). 프로젝트 이름도 같아서 한 번에 종료할 수 있습니다.
+
+| 파일 | 도메인 | 구성 |
+|---|---|---|
+| `compose.yaml` | LLM 서비스 | Ollama, Hermes (+ 부하 도구: 실행할 때만) |
+| `monitoring/compose.yaml` | 시스템 지표 | Prometheus, Grafana, cAdvisor, Pushgateway |
+| `llm/observability/compose.yaml` | 요청 추적 | Langfuse (원인 분석할 때만) |
+
 ```bash
-cp .env.example .env   # 로컬 기본값이 채워져 있어 그대로 실행 가능
-docker compose up -d   # 첫 실행 시 Ollama가 모델을 받음 (약 5GB). 다운로드가 끝나야 Hermes가 시작됨
+cp .env.example .env                                            # 로컬 기본값이 채워져 있어 그대로 실행 가능
+docker compose up -d                                            # LLM 서비스. 첫 실행 시 모델을 받음 (약 2.5GB)
+docker compose -f monitoring/compose.yaml --env-file .env up -d # 모니터링
 ```
+
+전체 종료는 `docker compose -p harness-agent down`입니다(어느 파일로 띄웠든 함께 종료). 도메인 하나만 내릴 때 나오는 `Network harness-agent Resource is still in use`는 다른 도메인이 아직 그 네트워크를 쓰고 있다는 뜻이라 무시해도 됩니다.
 
 시작 순서는 healthcheck로 보장됩니다: Ollama(모델 준비) → Hermes(API 응답) → 부하 테스트 도구. 첫 실행의 `up -d`는 다운로드가 끝날 때까지 기다리며, 진행 상황은 `docker compose logs -f ollama`로 확인합니다.
 
@@ -176,22 +214,18 @@ docker compose run --rm -e SCENARIO=k6-10vus playwright              # k6 부하
 | Hermes API | http://localhost:8642/v1 |
 | Ollama | http://localhost:11434 |
 
-Langfuse (선택, 요청 단계 분석이 필요할 때만):
-
-```bash
-docker compose -p harness-agent -f llm/observability/compose.yaml --env-file .env up -d   # http://localhost:3000
-```
+Langfuse (원인 분석할 때만, 처음 한 번 플러그인 설치 필요): [llm/observability/README.md](llm/observability/README.md)
 
 ## 디렉터리 구조
 
 ```
-├─ compose.yaml                   # LLM 서비스 (Ollama, Hermes) + monitoring·loadtest include
+├─ compose.yaml                   # LLM 서비스 (Ollama, Hermes) + loadtest include
 ├─ llm/
 │  ├─ orchestration/              # Hermes 설정 (모델, 실행 예산)
 │  ├─ api-server/                 # FastAPI (구현 예정)
 │  ├─ mcp-server/                 # MCP 도구 (구현 예정)
-│  └─ observability/              # Langfuse (선택 실행)
-├─ monitoring/                    # Prometheus, Grafana, cAdvisor, Pushgateway
+│  └─ observability/              # Langfuse (원인 분석할 때만, 별도 compose)
+├─ monitoring/                    # Prometheus, Grafana, cAdvisor, Pushgateway (별도 compose)
 ├─ loadtest/
 │  ├─ k6/                         # 서버 부하 시나리오
 │  └─ playwright/                 # 브라우저 체감 지연 측정
