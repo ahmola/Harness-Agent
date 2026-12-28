@@ -4,12 +4,13 @@
 #   cAdvisor   : 컨테이너별 CPU·메모리 (Ollama, Hermes 등)
 #   Pushgateway: Playwright(브라우저 체감 지연) 결과를 받아 Prometheus에 전달
 #
-# 실행 (레포 루트에서): docker compose -f monitoring/compose.yaml --env-file .env up -d
-#   LLM 서비스(compose.yaml)와 같은 네트워크(harness-agent)에 붙어 Ollama·Hermes 컨테이너를 수집함
-name: harness-agent
+# 루트 compose.yaml이 include로 불러옴. profile monitoring을 지정했을 때만 실행
+#   docker compose --profile monitoring up -d
+#   같은 네트워크(harness-agent)에 붙어 Ollama·Hermes 컨테이너를 수집하고 k6 결과를 받음
 
 services:
   prometheus:
+    profiles: [monitoring]
     image: prom/prometheus:latest
     restart: unless-stopped
     command:
@@ -22,6 +23,7 @@ services:
       - prometheus_data:/prometheus
 
   grafana:
+    profiles: [monitoring]
     image: grafana/grafana:latest
     restart: unless-stopped
     depends_on: [prometheus]
@@ -36,12 +38,14 @@ services:
       - grafana_data:/var/lib/grafana
 
   pushgateway:
+    profiles: [monitoring]
     image: prom/pushgateway:latest
     restart: unless-stopped
     ports:
       - 127.0.0.1:9091:9091
 
   cadvisor:
+    profiles: [monitoring]
     # v0.55+: containerd 이미지 저장소(최근 Docker 기본값)에서도 컨테이너를 인식
     #   v0.52는 예전 저장 경로(image/overlay2)만 읽어 "failed to identify the read-write layer ID" 오류 후 수집에서 제외
     image: gcr.io/cadvisor/cadvisor:v0.55.1
@@ -77,9 +81,3 @@ services:
 volumes:
   prometheus_data:
   grafana_data:
-
-# 세 compose 파일(LLM 서비스·모니터링·Langfuse)이 같은 네트워크에 붙도록 이름을 고정
-#   서비스끼리 이름으로 연결 (hermes → langfuse-web, k6 → prometheus, prometheus → cadvisor)
-networks:
-  default:
-    name: harness-agent

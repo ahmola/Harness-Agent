@@ -11,11 +11,13 @@ Stack: Prometheus, Grafana, cAdvisor, Pushgateway (+ GPU 사용 시 DCGM exporte
 
 ## 실행
 
-별도 compose로 분리돼 있습니다. LLM 서비스와 같은 네트워크(`harness-agent`)에 붙어 Ollama·Hermes 컨테이너를 수집하고, k6 결과를 받습니다. 레포 루트에서:
+루트 `compose.yaml`이 이 파일을 include로 불러오고, profile `monitoring`을 지정했을 때만 띄웁니다. LLM 서비스와 같은 네트워크(`harness-agent`)에 붙어 Ollama·Hermes 컨테이너를 수집하고, k6 결과를 받습니다. 레포 루트에서:
 
 ```bash
-docker compose -f monitoring/compose.yaml --env-file .env up -d
+docker compose --profile monitoring up -d
 ```
+
+이 폴더의 파일을 `-f`로 직접 지정하면 루트의 `.env`를 읽지 못하니 쓰지 않습니다.
 
 k6보다 먼저 띄워야 결과가 Grafana에 남습니다. 꺼져 있으면 k6는 테스트를 계속하지만 Prometheus 전송 오류를 출력합니다.
 

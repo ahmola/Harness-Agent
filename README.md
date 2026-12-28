@@ -161,6 +161,9 @@ k6 실행 스크립트가 `set: illegal option -o pipefail`, `^M: not found`로 
 **Hermes가 실제 컨텍스트 크기를 모름**
 Hermes가 Ollama에 보내는 요청을 확인해 보니, 컨텍스트 크기를 지정하지 않고 모델 최대값(256k)을 기준으로 동작하는 것을 확인했습니다. Ollama는 `.env`의 64k로 동작하므로, 대화가 길어지면 Hermes가 요약하기 전에 Ollama에서 입력이 잘립니다. Hermes 설정에 `ollama_num_ctx: ${OLLAMA_CONTEXT_LENGTH}`를 넣어 두 값을 맞췄습니다. 이제 요청마다 `num_ctx: 65536`을 함께 보냅니다.
 
+**하위 폴더의 compose 파일이 `.env`를 읽지 못함**
+Langfuse를 `-f llm/observability/compose.yaml`로 띄우자 Postgres(`superuser password is not specified`), MinIO(`Missing credential`), Redis(`wrong number of arguments`)가 함께 실패했습니다. Compose는 `.env`를 실행 위치가 아니라 지정한 compose 파일의 폴더에서 찾아서, 루트의 `.env`를 읽지 못하고 비밀번호가 모두 빈 값이 됐습니다. 도메인별 파일은 그대로 두고, 루트 `compose.yaml`이 include로 모아 profile로 골라 띄우게 바꿨습니다. 명령이 항상 루트에서 실행되니 `--env-file` 없이도 `.env`를 읽습니다.
+
 **Langfuse가 뜨지 않음 (ClickHouse unhealthy)**
 최신 ClickHouse 이미지에서 셸과 `wget`이 빠져, `wget`으로 검사하던 헬스체크가 항상 실패했습니다. `clickhouse client`로 직접 확인하게 바꿨습니다.
 
@@ -177,21 +180,28 @@ API 키를 바꾼 뒤 k6 요청이 모두 401로 거절됐습니다. k6는 매�
 
 요구사항: Docker, Docker Compose, (권장) NVIDIA GPU
 
-compose 파일을 도메인별로 나눴습니다. 세 파일 모두 이름을 고정한 같은 네트워크(`harness-agent`)에 붙어, 따로 띄워도 서비스끼리 이름으로 연결됩니다(Hermes → `langfuse-web`, k6 → `prometheus`). 프로젝트 이름도 같아서 한 번에 종료할 수 있습니다.
+compose 파일을 도메인별 폴더로 나누고, 루트 `compose.yaml`이 include로 모아 **profile로 골라 띄웁니다.** 명령은 항상 레포 루트에서 실행하므로 `.env`를 자동으로 읽습니다. 모든 서비스가 이름을 고정한 같은 네트워크(`harness-agent`)에 붙어 이름으로 연결됩니다(Hermes → `langfuse-web`, k6 → `prometheus`).
 
-| 파일 | 도메인 | 구성 |
-|---|---|---|
-| `compose.yaml` | LLM 서비스 | Ollama, Hermes (+ 부하 도구: 실행할 때만) |
-| `monitoring/compose.yaml` | 시스템 지표 | Prometheus, Grafana, cAdvisor, Pushgateway |
-| `llm/observability/compose.yaml` | 요청 추적 | Langfuse (원인 분석할 때만) |
+| 파일 | 도메인 | 구성 | profile |
+|---|---|---|---|
+| `compose.yaml` | LLM 서비스 | Ollama, Hermes | (항상) |
+| `monitoring/compose.yaml` | 시스템 지표 | Prometheus, Grafana, cAdvisor, Pushgateway | `monitoring` |
+| `llm/observability/compose.yaml` | 요청 추적 | Langfuse (원인 분석할 때만) | `langfuse` |
+| `loadtest/compose.yaml` | 부하 도구 | smoke, k6, Playwright | `loadtest` (`run`으로 실행) |
 
 ```bash
-cp .env.example .env                                            # 로컬 기본값이 채워져 있어 그대로 실행 가능
-docker compose up -d                                            # LLM 서비스. 첫 실행 시 모델을 받음 (약 2.5GB)
-docker compose -f monitoring/compose.yaml --env-file .env up -d # 모니터링
+cp .env.example .env                       # 로컬 기본값이 채워져 있어 그대로 실행 가능
+docker compose --profile monitoring up -d  # LLM 서비스 + 모니터링. 첫 실행 시 모델을 받음 (약 2.5GB)
 ```
 
-전체 종료는 `docker compose -p harness-agent down`입니다(어느 파일로 띄웠든 함께 종료). 도메인 하나만 내릴 때 나오는 `Network harness-agent Resource is still in use`는 다른 도메인이 아직 그 네트워크를 쓰고 있다는 뜻이라 무시해도 됩니다.
+| 하고 싶은 것 | 명령 |
+|---|---|
+| LLM 서비스만 | `docker compose up -d` |
+| Langfuse 추가 | `docker compose --profile langfuse up -d` |
+| Langfuse만 끄기 (본 측정 전) | `docker compose stop langfuse-web langfuse-worker postgres clickhouse redis minio` |
+| 전체 종료 | `docker compose --profile "*" down` |
+
+`docker compose down`만 하면 LLM 서비스만 내려가고 모니터링·Langfuse는 남습니다. `docker compose --profile langfuse down`은 Langfuse와 함께 LLM 서비스까지 내리므로, 하나만 끌 때는 위처럼 서비스 이름으로 `stop`합니다.
 
 시작 순서는 healthcheck로 보장됩니다: Ollama(모델 준비) → Hermes(API 응답) → 부하 테스트 도구. 첫 실행의 `up -d`는 다운로드가 끝날 때까지 기다리며, 진행 상황은 `docker compose logs -f ollama`로 확인합니다.
 
