@@ -50,3 +50,27 @@ docker compose run --rm -e SCENARIO=k6-10vus playwright              # 같은 �
 ## 시작 전 확인 (k6 `setup`)
 
 부하를 걸기 전에 대상의 `/v1/models`를 한 번 호출합니다. 401이나 연결 실패면 요청 1건만 보내고 원인과 함께 바로 중단합니다. Hermes의 401은 대부분 Hermes 데이터 폴더의 `.env`(`/opt/data/.env`)에 남은 예전 `API_SERVER_KEY` 때문입니다(루트 README 트러블슈팅 참고).
+
+## 단일 요청 점검 (`smoke`)
+
+부하를 걸기 전에 요청 한 건이 제대로, 얼마나 걸려서 처리되는지 확인합니다. 같은 질문을 Ollama에 직접, 그리고 Hermes를 거쳐 보내 구간별 시간을 비교합니다. k6와 같은 경로(컨테이너 네트워크 안의 HTTP API)를 쓰므로, Hermes CLI로 직접 질문하는 것과 달리 실제 아키텍처의 동작을 그대로 봅니다.
+
+```bash
+docker compose run --rm smoke                          # Ollama 직접 + Hermes 경유
+docker compose run --rm smoke hermes                   # Hermes만
+docker compose run --rm -e PROMPT="도커가 뭐야?" smoke    # 질문 바꾸기
+```
+
+```
+Ollama 상태(요청 전): qwen3:4b-... | 메모리 7.0GB | CPU | context 65536
+[ollama] TTFB   0.21s | TTFT   0.21s | total   0.71s | prompt_tokens 44  | ...
+[hermes] TTFB   0.00s | TTFT   0.43s | total   1.00s | prompt_tokens 702 | ...
+```
+
+| 항목 | 보는 것 |
+|---|---|
+| Ollama 상태 | 모델이 메모리에 있는지, CPU/GPU 중 어디서 도는지, 실제 컨텍스트 크기 |
+| TTFT 차이 | Hermes가 더하는 지연 (첫 요청은 Hermes 자체 준비로 몇 초 더 걸림) |
+| `prompt_tokens` 차이 | Hermes가 붙이는 시스템 프롬프트·도구 정의의 크기 |
+
+Hermes CLI(`hermes` 명령)는 `platform_toolsets.cli` 설정을 따르므로, API 요청용으로 도구를 뺀 설정(`api_server: []`)이 적용되지 않습니다. CLI가 훨씬 느린 이유입니다.
