@@ -8,13 +8,15 @@ Grafana가 "부하를 걸면 시스템이 **얼마나** 느려지나"를 보여�
 
 ## 실행
 
-별도 compose로 분리돼 있습니다. 컨테이너 6개, 메모리 4GB 이상을 써서 Ollama와 같은 머신에서 함께 돌리면 부하 측정이 왜곡되기 때문에, **본 측정은 Langfuse 없이 하고 원인을 볼 때만 켭니다.** LLM 서비스와 같은 네트워크(`harness-agent`)에 붙어 Hermes가 `langfuse-web`으로 바로 보냅니다.
+루트 `compose.yaml`이 이 파일을 include로 불러오고, profile `langfuse`를 지정했을 때만 띄웁니다. 컨테이너 6개, 메모리 4GB 이상을 써서 Ollama와 같은 머신에서 함께 돌리면 부하 측정이 왜곡되기 때문에, **본 측정은 Langfuse 없이 하고 원인을 볼 때만 켭니다.** LLM 서비스와 같은 네트워크(`harness-agent`)에 붙어 Hermes가 `langfuse-web`으로 바로 보냅니다.
 
 레포 루트에서:
 
 ```bash
-docker compose -f llm/observability/compose.yaml --env-file .env up -d   # http://localhost:3000
+docker compose --profile langfuse up -d   # http://localhost:3000
 ```
+
+이 폴더의 파일을 `-f`로 직접 지정하면 루트의 `.env`를 읽지 못해 Postgres·Redis·MinIO가 비밀번호 없이 시작하다 실패합니다.
 
 로그인: `.env`의 `LANGFUSE_ADMIN_EMAIL` / `LANGFUSE_ADMIN_PASSWORD` (기본 admin@example.com / langfuse-local)
 
@@ -61,6 +63,10 @@ Langfuse를 끈 상태에서 Hermes를 쓰면 `Failed to export spans` 로그가
 
 ## 종료
 
+Langfuse만 끕니다 (LLM 서비스·모니터링은 그대로, 데이터 유지):
+
 ```bash
-docker compose -f llm/observability/compose.yaml --env-file .env down   # 데이터 유지
+docker compose stop langfuse-web langfuse-worker postgres clickhouse redis minio
 ```
+
+`docker compose --profile langfuse down`은 LLM 서비스까지 함께 내리니 주의합니다.

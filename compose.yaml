@@ -4,22 +4,28 @@
 #   k6 ─────▶ API Server ─▶ Hermes Agent ─▶ Ollama            Prometheus ─▶ Grafana
 #                              └─ MCP Server
 #
-# 도메인별로 compose 파일을 나눔. 모두 같은 네트워크(harness-agent, 파일 맨 아래)에 붙어 서로 이름으로 연결됨
-#   프로젝트 이름도 같아 한 번에 종료할 수 있음
-#   compose.yaml                   LLM 서비스: Ollama, Hermes (+ 부하 도구)
-#   monitoring/compose.yaml        시스템 지표: Prometheus, Grafana, cAdvisor, Pushgateway
-#   llm/observability/compose.yaml 요청 추적: Langfuse (원인 분석할 때만)
+# 도메인별로 compose 파일을 나누고, 이 파일이 include로 모아 profile로 골라 띄움
+#   항상 레포 루트에서 실행하므로 .env를 자동으로 읽음 (하위 폴더 파일을 -f로 직접 지정하면 .env를 못 찾음)
+#   모두 같은 네트워크(harness-agent, 파일 맨 아래)에 붙어 서로 이름으로 연결됨
+#
+#   파일                           도메인                                          profile
+#   compose.yaml                   LLM 서비스: Ollama, Hermes                       (항상)
+#   monitoring/compose.yaml        시스템 지표: Prometheus, Grafana, cAdvisor, Pushgateway  monitoring
+#   llm/observability/compose.yaml 요청 추적: Langfuse (원인 분석할 때만)            langfuse
+#   loadtest/compose.yaml          부하 도구: smoke, k6, Playwright                 loadtest (run으로 실행)
 #
 # 실행 전: cp .env.example .env
 # LLM 서비스: docker compose up -d
-# 모니터링:   docker compose -f monitoring/compose.yaml --env-file .env up -d
-# Langfuse:   docker compose -f llm/observability/compose.yaml --env-file .env up -d
+# 모니터링:   docker compose --profile monitoring up -d
+# Langfuse:   docker compose --profile langfuse up -d
 # 부하:       docker compose run --rm k6 run /scripts/chat.js
-# 전체 종료:  docker compose -p harness-agent down
+# 전체 종료:  docker compose --profile "*" down
 name: harness-agent
 
 include:
-  - loadtest/compose.yaml            # 부하 도구 (profile loadtest: run으로 실행할 때만). Hermes가 준비될 때까지 기다려야 해서 여기에 포함
+  - monitoring/compose.yaml          # profile monitoring
+  - llm/observability/compose.yaml   # profile langfuse
+  - loadtest/compose.yaml            # profile loadtest
 
 services:
   # ═══════════════ 로컬 LLM 인프라 (실무에서는 AI팀 영역, 여기서는 최소 구성) ═══════════════
@@ -120,7 +126,7 @@ volumes:
   ollama_data:
   hermes_data:
 
-# 세 compose 파일(LLM 서비스·모니터링·Langfuse)이 같은 네트워크에 붙도록 이름을 고정
+# 모든 도메인이 같은 네트워크에 붙도록 이름을 고정
 #   서비스끼리 이름으로 연결 (hermes → langfuse-web, k6 → prometheus, prometheus → cadvisor)
 networks:
   default:
