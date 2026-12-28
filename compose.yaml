@@ -28,6 +28,8 @@ services:
       OLLAMA_MAX_QUEUE: ${OLLAMA_MAX_QUEUE}           # 대기열 상한. 넘치면 503
       OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE}         # 마지막 요청 후 모델을 메모리에 유지하는 시간
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH} # 컨텍스트 길이. 클수록 메모리 사용 증가
+      OLLAMA_FLASH_ATTENTION: ${OLLAMA_FLASH_ATTENTION}
+      OLLAMA_KV_CACHE_TYPE: ${OLLAMA_KV_CACHE_TYPE}   # KV 캐시 정밀도 (f16 | q8_0 | q4_0)
       OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL}         # healthcheck에서 사용
     # 서버를 띄운 뒤 모델이 디스크에 없으면 받음 (이미 있으면 건너뜀)
     entrypoint:

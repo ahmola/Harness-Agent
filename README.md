@@ -54,7 +54,7 @@ flowchart LR
 | | API Server (FastAPI) | 진입점. 스트리밍 중계, 서버 측 지표 노출, 개선 실험 적용 |
 | | Hermes Agent | 에이전트 루프, 도구 호출. OpenAI 호환 API |
 | | MCP Server | 도구 호출이 섞인 실제 에이전트 부하 재현 |
-| | Ollama | 로컬 모델 서빙 (`llama3.1:8b`) |
+| | Ollama | 로컬 모델 서빙 (`qwen3:4b` 2507 instruct, GPU 없이 CPU로 동작) |
 | **측정** | Prometheus + Grafana | k6 결과, 브라우저 체감 지연, API 지표, 컨테이너·GPU 지표를 **대시보드 하나**에서 비교 (자동 등록) |
 | **선택** | Langfuse | 느린 요청이 LLM 호출·도구 호출 중 어디서 시간을 썼는지 분석. 컨테이너 6개·메모리 4GB 이상을 써서 같은 머신에서 함께 돌리면 측정이 왜곡되므로 기본 구성에서 제외하고 분석할 때만 실행 |
 
@@ -78,10 +78,12 @@ flowchart LR
 | 실험 | 바꾸는 것 | 확인하려는 것 |
 |---|---|---|
 | Hermes 오버헤드 | 대상: Ollama 직접 vs Hermes 경유 (`LOADTEST_TARGET`) | 오케스트레이션 계층이 더하는 지연 |
-| 동시 처리 수 | `OLLAMA_NUM_PARALLEL` | TTFT와 처리량의 트레이드오프 |
+| 동시 처리 수 | `OLLAMA_NUM_PARALLEL` | TTFT와 처리량의 트레이드오프 (KV 캐시가 슬롯 수만큼 늘어 메모리도 함께 확인) |
 | 동시 실행 제한 | API Server 세마포어 | GPU 과부하 시 전체 지연 악화를 막을 수 있는지 |
 | 콜드 스타트 | `OLLAMA_KEEP_ALIVE` | 모델 재적재로 생기는 첫 요청 지연 |
 | 컨텍스트 길이 | `OLLAMA_CONTEXT_LENGTH` | 메모리 사용과 속도 변화 |
+| KV 캐시 정밀도 | `OLLAMA_KV_CACHE_TYPE` (f16 / q8_0 / q4_0) | 메모리 절감과 속도·품질 변화 |
+| 요청 크기 | Hermes 도구 정의 유무 (`platform_toolsets.api_server`) | 입력 토큰 수가 첫 응답 시간에 주는 영향 (44KB vs 2.8KB) |
 | 부하 중 체감 지연 | k6 부하를 거는 동안 Playwright로 화면 사용 | 서버 지표와 사용자 체감의 차이 (네트워크·렌더링 지연) |
 
 실험 변수는 모두 `.env`에서 바꿔가며 측정합니다.
@@ -109,7 +111,7 @@ Hermes는 LLM이 답을 시작하기 전에 빈 첫 청크를 바로 보냅니�
 마운트한 `config.yaml`을 Hermes가 스키마 마이그레이션하며 수정해 git 변경이 생겼습니다. 이미지 버전을 고정하고 스키마 버전을 맞춰 해결했습니다.
 
 **모델의 최대 컨텍스트가 Hermes 최소 요구(64k)보다 작음**
-처음 고른 `qwen3:8b`는 최대 컨텍스트가 40,960 토큰이라, `OLLAMA_CONTEXT_LENGTH=65536`으로 설정해도 Ollama가 모델 최대값으로 낮춰 띄웠습니다. Hermes는 시작 시 64k 미만을 거부하고, 대화 화면에는 "conversation has grown too long"으로만 표시돼 원인을 찾기 어려웠습니다. 설정값이 아니라 모델이 실제로 제공하는 값을 확인해야 했고, 최대 컨텍스트 128k인 `llama3.1:8b`로 바꿨습니다.
+처음 고른 `qwen3:8b`는 최대 컨텍스트가 40,960 토큰이라, `OLLAMA_CONTEXT_LENGTH=65536`으로 설정해도 Ollama가 모델 최대값으로 낮춰 띄웠습니다. Hermes는 시작 시 64k 미만을 거부하고, 대화 화면에는 "conversation has grown too long"으로만 표시돼 원인을 찾기 어려웠습니다. 설정값이 아니라 모델이 실제로 제공하는 값을 확인해야 했고, 최대 컨텍스트 128k인 `llama3.1:8b`로 바꿨습니다(이후 GPU 없는 환경을 위해 최대 컨텍스트 256k인 `qwen3:4b` 2507 instruct로 다시 변경).
 
 **모델 다운로드 전에 테스트가 시작됨**
 Hermes가 Ollama 컨테이너 시작만 기다려서, 모델을 받는 중에 실행한 부하 테스트가 전부 실패로 집계됐습니다. healthcheck로 Ollama(모델이 디스크에 있음) → Hermes(API 응답) → k6·Playwright 순서가 보장되게 했습니다.
@@ -125,6 +127,9 @@ docker compose restart hermes
 
 **Hermes 상태 DB(SQLite)가 호스트 폴더에 있으면 동시 쓰기가 느려짐**
 처음에는 Hermes 데이터 폴더를 호스트 폴더(`./runtime/hermes`)에 연결했습니다. Docker Desktop은 호스트 폴더를 VM 경계 너머로 공유하기 때문에, Hermes가 DB 손상을 막으려고 SQLite WAL 대신 `journal_mode=DELETE`로 바꿨습니다. 이 모드는 쓰기를 하나씩 처리해서, 요청마다 세션을 기록하는 부하 테스트에서 병목이 될 수 있습니다. Docker named volume(`hermes_data`)으로 옮겨 WAL을 유지했습니다.
+
+**GPU 없는 환경에서 Hermes가 한참 동안 응답하지 않음**
+CPU로 돌리자 Ollama는 CPU를 계속 쓰는데 Hermes는 아무것도 출력하지 않았습니다. 가짜 Ollama로 Hermes의 요청을 받아 보니, "안녕" 한 마디에도 도구 19개의 정의를 실어 **약 44KB(약 1만 2천 토큰)**를 보내고 있었습니다. 모델이 첫 글자를 내기 전에 이걸 전부 읽어야 해서 CPU에서는 몇 분이 걸렸습니다. 부하 테스트에는 도구가 필요 없으므로 API 요청의 도구를 비워(`platform_toolsets.api_server: []`) **약 2.8KB로 줄였고**, 모델도 CPU에서 돌아가는 4B급(`qwen3:4b` 2507 instruct)으로 바꿨습니다.
 
 **Hermes의 보조 LLM 호출(세션 제목 생성)이 본 요청과 자리를 다툼**
 Hermes는 첫 응답 뒤 세션 제목을 만들려고 같은 Ollama에 요청을 한 번 더 보냅니다. `OLLAMA_NUM_PARALLEL=1`이면 본 요청이 자리를 차지하는 동안 이 요청이 대기하다 30초 타임아웃으로 실패했습니다. 부하 테스트에서는 요청마다 새 세션이라 LLM 호출이 두 배가 되어 측정이 왜곡되므로, `hermes-config.yaml`에서 `auxiliary.title_generation.enabled: false`로 껐습니다.
@@ -143,7 +148,7 @@ docker compose up -d   # 첫 실행 시 Ollama가 모델을 받음 (약 5GB). �
 
 시작 순서는 healthcheck로 보장됩니다: Ollama(모델 준비) → Hermes(API 응답) → 부하 테스트 도구. 첫 실행의 `up -d`는 다운로드가 끝날 때까지 기다리며, 진행 상황은 `docker compose logs -f ollama`로 확인합니다.
 
-64k 컨텍스트로 띄우면 모델 외에 KV 캐시 메모리가 약 8GB 더 필요합니다(총 약 13GB). 부족하면 `.env`와 `llm/orchestration/hermes-config.yaml`의 모델을 `qwen3:4b`처럼 작은 모델(최대 컨텍스트 64k 이상)로 바꿉니다.
+GPU 없이 CPU만으로 돌아가는 `qwen3:4b` 2507 instruct(약 2.5GB)를 씁니다. 마지막에 Langfuse로 응답과 도구 호출까지 보므로, 1B급보다 한국어·도구 호출이 쓸 만한 4B를 골랐습니다. 생각 모드(`<think>`)가 없는 instruct 버전이라 TTFT가 생각 길이에 따라 흔들리지 않습니다. 64k 컨텍스트의 KV 캐시는 `OLLAMA_KV_CACHE_TYPE=q8_0`으로 절반(약 4.7GB)으로 줄여, 메모리는 8GB 안팎이 필요합니다. 부족하면 `OLLAMA_KV_CACHE_TYPE=q4_0`으로 더 줄일 수 있습니다.
 
 부하 테스트:
 

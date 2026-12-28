@@ -11,7 +11,7 @@ import { check, sleep } from 'k6';
 import { Trend, Counter } from 'k6/metrics';
 
 const TARGET = __ENV.TARGET || 'hermes';
-const MODEL = __ENV.MODEL || 'llama3.1:8b';
+const MODEL = __ENV.MODEL || 'qwen3:4b-instruct-2507-q4_K_M';
 
 const ENDPOINTS = {
   hermes: {
