@@ -1,5 +1,7 @@
 # 부하 생성과 체감 지연 측정. docker compose up 에는 포함되지 않고, 필요할 때만 실행
 #   실행하면 Ollama(모델 다운로드 완료) → Hermes(API 응답) 순서로 준비될 때까지 기다린 뒤 시작
+#   smoke      : 단일 요청 점검. 같은 질문을 Ollama 직접 / Hermes 경유로 보내 TTFB·TTFT·입력 토큰 비교
+#     docker compose run --rm smoke
 #   k6         : 서버 부하 (가상 사용자 다수)
 #     docker compose run --rm k6 run /scripts/chat.js
 #   Playwright : 실제 브라우저로 채팅 화면 사용 (소수), 사용자 체감 지연 측정
@@ -7,6 +9,20 @@
 #     k6를 돌리는 동안 함께 실행하면 "부하 상황의 체감 지연"을 측정
 
 services:
+  smoke:
+    image: python:3.12-slim
+    profiles: [loadtest]
+    depends_on:
+      hermes:
+        condition: service_healthy
+    volumes:
+      - ./smoke:/smoke:ro
+    environment:
+      MODEL: ${OLLAMA_CHAT_MODEL}
+      HERMES_API_KEY: ${HERMES_API_KEY}
+      PYTHONUNBUFFERED: "1"
+    entrypoint: ["python", "-I", "/smoke/smoke.py"]                # 인자: ollama | hermes (생략 시 둘 다)
+
   k6:
     image: grafana/k6:latest
     profiles: [loadtest]

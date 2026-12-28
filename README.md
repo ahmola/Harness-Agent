@@ -131,6 +131,9 @@ docker compose restart hermes
 **GPU 없는 환경에서 Hermes가 한참 동안 응답하지 않음**
 CPU로 돌리자 Ollama는 CPU를 계속 쓰는데 Hermes는 아무것도 출력하지 않았습니다. 가짜 Ollama로 Hermes의 요청을 받아 보니, "안녕" 한 마디에도 도구 19개의 정의를 실어 **약 44KB(약 1만 2천 토큰)**를 보내고 있었습니다. 모델이 첫 글자를 내기 전에 이걸 전부 읽어야 해서 CPU에서는 몇 분이 걸렸습니다. 부하 테스트에는 도구가 필요 없으므로 API 요청의 도구를 비워(`platform_toolsets.api_server: []`) **약 2.8KB로 줄였고**, 모델도 CPU에서 돌아가는 4B급(`qwen3:4b` 2507 instruct)으로 바꿨습니다.
 
+**Hermes CLI로 질문하면 5분 넘게 응답이 없음**
+API 경로의 도구 정의를 뺀 뒤에도 Hermes CLI에서는 여전히 느렸습니다. CLI는 별도 설정(`platform_toolsets.cli`)을 따라 도구 전체를 붙이기 때문입니다. CLI는 실제 서비스 경로가 아니므로, k6와 같은 HTTP 경로로 요청 한 건을 보내 구간별 시간(TTFB, TTFT, 입력 토큰)을 비교하는 점검 도구(`smoke`)를 만들었습니다. 이 도구로 Hermes의 첫 요청에만 자체 준비 시간이 몇 초 붙고, 이후에는 Hermes가 더하는 지연이 거의 없다는 것도 확인했습니다.
+
 **Hermes의 보조 LLM 호출(세션 제목 생성)이 본 요청과 자리를 다툼**
 Hermes는 첫 응답 뒤 세션 제목을 만들려고 같은 Ollama에 요청을 한 번 더 보냅니다. `OLLAMA_NUM_PARALLEL=1`이면 본 요청이 자리를 차지하는 동안 이 요청이 대기하다 30초 타임아웃으로 실패했습니다. 부하 테스트에서는 요청마다 새 세션이라 LLM 호출이 두 배가 되어 측정이 왜곡되므로, `hermes-config.yaml`에서 `auxiliary.title_generation.enabled: false`로 껐습니다.
 
@@ -153,6 +156,7 @@ GPU 없이 CPU만으로 돌아가는 `qwen3:4b` 2507 instruct(약 2.5GB)를 씁�
 부하 테스트:
 
 ```bash
+docker compose run --rm smoke                                        # 먼저 요청 한 건 점검 (Ollama 직접 vs Hermes)
 docker compose run --rm k6 run /scripts/chat.js                    # Hermes 경유
 docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직접 (기준선)
 docker compose run --rm -e SCENARIO=k6-10vus playwright              # k6 부하 중 브라우저 체감 지연
