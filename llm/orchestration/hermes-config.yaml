@@ -2,7 +2,7 @@
 # 전체 옵션: 컨테이너 안 /opt/hermes/cli-config.yaml.example
 
 model:
-  default: "llama3.1:8b"             # .env의 OLLAMA_CHAT_MODEL과 같게 (최대 컨텍스트 64k 이상 필요)
+  default: "llama3.2:1b"             # .env의 OLLAMA_CHAT_MODEL과 같게 (최대 컨텍스트 64k 이상 필요)
   provider: "custom"                 # OpenAI 호환 엔드포인트 (Ollama)
   base_url: "http://ollama:11434/v1"
   api_key: "ollama"                  # Ollama는 검사하지 않지만 빈 값이면 안 됨
@@ -15,6 +15,13 @@ agent:
 auxiliary:
   title_generation:
     enabled: false
+
+# API 요청(k6, API Server)에는 도구를 붙이지 않음
+#   기본값은 도구 19개 정의를 매 요청에 실어 보내 "안녕" 한 마디도 약 44KB(약 1만 2천 토큰)가 됨
+#   → 비우면 약 2.8KB. GPU 없이도 첫 응답까지 걸리는 시간이 크게 줄어듦
+#   MCP 도구 시나리오를 만들 때 여기에 해당 도구만 추가
+platform_toolsets:
+  api_server: []
 
 # Hermes가 관리하는 스키마 버전. 이미지 버전(v1.0.8)과 맞춰 두면 시작할 때 이 파일을 고쳐 쓰지 않음
 _config_version: 60
