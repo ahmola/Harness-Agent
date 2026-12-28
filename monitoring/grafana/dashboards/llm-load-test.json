@@ -88,7 +88,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(k6_http_reqs_total[30s]))",
+          "expr": "sum(rate(k6_llm_requests_total[1m]))",
           "legendFormat": "",
           "refId": "A"
         }
@@ -108,7 +108,7 @@
         "colorMode": "value",
         "graphMode": "area"
       },
-      "description": "초당 요청 수"
+      "description": "초당 완료된 채팅 요청 수 (시작 전 인증 확인 요청 제외)"
     },
     {
       "type": "stat",
@@ -130,7 +130,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "1 - sum(k6_llm_errors_total) / sum(k6_http_reqs_total)",
+          "expr": "1 - (sum(k6_llm_errors_total) or vector(0)) / sum(k6_llm_requests_total)",
           "legendFormat": "",
           "refId": "A"
         }
@@ -191,7 +191,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(k6_llm_errors_total)",
+          "expr": "sum(k6_llm_errors_total) or vector(0)",
           "legendFormat": "",
           "refId": "A"
         }
@@ -240,7 +240,7 @@
     },
     {
       "type": "timeseries",
-      "title": "응답 시간 p50 / p95",
+      "title": "응답 시간 p50 / p95 (대기열 대기 포함)",
       "id": 7,
       "datasource": {
         "type": "prometheus",
@@ -258,7 +258,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (target) (k6_http_req_duration_p50)",
+          "expr": "max by (target) (k6_llm_duration_p50)",
           "legendFormat": "p50 {{target}}",
           "refId": "A"
         },
@@ -267,7 +267,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (target) (k6_http_req_duration_p95)",
+          "expr": "max by (target) (k6_llm_duration_p95)",
           "legendFormat": "p95 {{target}}",
           "refId": "B"
         }
@@ -294,11 +294,11 @@
           "mode": "multi"
         }
       },
-      "description": "target: hermes(Hermes 경유) / ollama(직접). 차이가 Hermes 오버헤드"
+      "description": "요청 → 응답 완료. 동시 사용자가 처리 용량을 넘으면 대기열 대기 시간이 대부분을 차지. target: hermes / ollama"
     },
     {
       "type": "timeseries",
-      "title": "첫 바이트까지 시간 p95 (TTFB)",
+      "title": "첫 바이트까지 시간 p95 (Ollama 직접만)",
       "id": 8,
       "datasource": {
         "type": "prometheus",
@@ -323,7 +323,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "ms",
+          "unit": "s",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 10,
@@ -343,11 +343,11 @@
           "mode": "multi"
         }
       },
-      "description": "TTFT 근사. 정확한 TTFT는 API Server 패널 참고"
+      "description": "TARGET=ollama일 때만 기록 (≈ 대기 + TTFT). Hermes는 빈 첫 청크를 즉시 보내 의미가 없음. 요청 1건의 TTFT는 smoke 점검 참고"
     },
     {
       "type": "timeseries",
-      "title": "생성 속도 p50",
+      "title": "출력 토큰 처리량 (시스템 전체)",
       "id": 9,
       "datasource": {
         "type": "prometheus",
@@ -365,7 +365,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (target) (k6_llm_tokens_per_sec_p50)",
+          "expr": "sum by (target) (rate(k6_llm_completion_tokens_total[1m]))",
           "legendFormat": "{{target}}",
           "refId": "A"
         }
@@ -392,7 +392,7 @@
           "mode": "multi"
         }
       },
-      "description": "초당 스트림 청크 수 (토큰 수 근사)"
+      "description": "초당 생성된 출력 토큰 수 (응답의 usage 기준). 동시 사용자를 늘려도 이 값이 오르지 않으면 처리 용량의 한계"
     },
     {
       "type": "row",

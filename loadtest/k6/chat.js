@@ -2,7 +2,8 @@
 // - Hermes는 스트리밍 중 실패해도 HTTP 200을 반환하고, 실패는 본문의 finish_reason: "error"로만 알림
 //   → 상태 코드뿐 아니라 본문까지 검사해야 실패율이 정확함
 // - k6는 응답을 끝까지 받은 뒤 처리하므로 청크별 도착 시간을 알 수 없음
-//   → 첫 바이트 시간(TTFB)만 기록. 정확한 TTFT는 api-server에서 측정 (구현 예정)
+//   → 요청 1건의 TTFT·생성 속도는 smoke 점검(docker compose run --rm smoke)이나 api-server에서 측정
+//   → k6는 동시 사용자에 따른 응답 시간(대기 포함)과 시스템 전체 처리량을 측정
 // - TARGET=hermes : k6 → Hermes → Ollama   (Harness 포함)
 //   TARGET=ollama : k6 → Ollama             (기준선, Hermes 오버헤드 비교용)
 import http from 'k6/http';
@@ -26,20 +27,34 @@ const ENDPOINTS = {
   },
 };
 
-const ttfb = new Trend('llm_ttfb', true);              // 첫 바이트까지 시간 (ms)
-const tokensPerSec = new Trend('llm_tokens_per_sec');  // 생성 속도 (스트림 청크 기준 근사)
-const llmErrors = new Counter('llm_errors');
+// 채팅 요청만 집계 (시작 전 인증 확인 요청은 제외)
+const llmRequests = new Counter('llm_requests');                 // 완료된 채팅 요청 수
+const llmErrors = new Counter('llm_errors');                     // 실패 (HTTP 오류 + 스트림 안의 실패)
+const llmDuration = new Trend('llm_duration', true);             // 요청 → 응답 완료 (대기열 대기 포함)
+const llmTtfb = new Trend('llm_ttfb', true);                     // 첫 바이트. Ollama 직접일 때만 기록 (≈ 대기 + TTFT)
+const promptTokens = new Counter('llm_prompt_tokens');           // 입력 토큰 (응답의 usage)
+const completionTokens = new Counter('llm_completion_tokens');   // 출력 토큰 (응답의 usage) → 초당 값 = 시스템 처리량
 
 // 동시 사용자를 단계적으로 늘려 병목 지점을 찾음
 export const options = {
-  stages: [
-    { duration: '1m', target: 1 },
-    { duration: '2m', target: 5 },
-    { duration: '2m', target: 10 },
-    { duration: '1m', target: 0 },
-  ],
+  scenarios: {
+    chat: {
+      executor: 'ramping-vus',
+      startVUs: 0,
+      stages: [
+        { duration: '1m', target: 1 },
+        { duration: '2m', target: 5 },
+        { duration: '2m', target: 10 },
+        { duration: '1m', target: 0 },
+      ],
+      // 사용자 수를 줄이거나 테스트를 끝낼 때, 대기열에 있던 요청이 끝날 때까지 기다림
+      // (기본 30초면 대기 중이던 요청이 "interrupted"로 버려지고 성공률에서도 빠져 결과가 좋아 보임)
+      gracefulRampDown: '10m',
+      gracefulStop: '10m',
+    },
+  },
   thresholds: {
-    checks: ['rate>0.95'],                              // 본문 검사까지 포함한 성공률 95% 이상
+    checks: ['rate>0.95'],                                       // 본문 검사까지 포함한 성공률 95% 이상
   },
   tags: { target: TARGET },
 };
@@ -66,19 +81,33 @@ export function setup() {
   }
 }
 
+// 스트림 마지막 청크의 usage에서 토큰 수 추출
+function lastUsage(body) {
+  const matches = body.match(/"usage":\s*\{[^}]*\}/g);
+  if (!matches) return null;
+  try {
+    return JSON.parse(`{${matches[matches.length - 1]}}`).usage;
+  } catch (e) {
+    return null;
+  }
+}
+
 export default function () {
   const ep = ENDPOINTS[TARGET];
   const body = JSON.stringify({
     model: ep.model,
     stream: true,
-    max_tokens: 256,                                    // 응답 길이를 고정해 실험 간 비교 가능하게
+    stream_options: { include_usage: true },             // Ollama도 마지막 청크에 토큰 수를 보내도록
+    max_tokens: 256,                                      // 응답 길이를 고정해 실험 간 비교 가능하게
     messages: [{ role: 'user', content: PROMPTS[__ITER % PROMPTS.length] }],
   });
 
   const res = http.post(ep.url, body, {
     headers: { 'Content-Type': 'application/json', ...ep.headers },
-    timeout: '300s',
+    timeout: '600s',                                      // 대기열이 길어도 끊기지 않도록 (사용자 10명 × 건당 수십 초)
+    tags: { name: 'chat' },
   });
+  llmRequests.add(1);
 
   const ok = check(res, {
     'status 200': (r) => r.status === 200,
@@ -86,14 +115,18 @@ export default function () {
   });
   if (!ok) {
     llmErrors.add(1);
-    sleep(1);                                           // 실패가 빠르게 돌아와도 요청 간격 유지
+    sleep(1);                                             // 실패가 빠르게 돌아와도 요청 간격 유지
     return;
   }
 
-  ttfb.add(res.timings.waiting);
-  const chunks = (res.body.match(/^data: .*"content":/gm) || []).length;  // 내용이 담긴 청크만
-  const genSeconds = (res.timings.duration - res.timings.waiting) / 1000;
-  if (genSeconds > 0) tokensPerSec.add(chunks / genSeconds);
+  llmDuration.add(res.timings.duration);
+  // Hermes는 답을 시작하기 전에 빈 첫 청크를 즉시 보내므로 첫 바이트 시간이 의미 없음 → Ollama 직접일 때만 기록
+  if (TARGET === 'ollama') llmTtfb.add(res.timings.waiting);
+  const usage = lastUsage(res.body || '');
+  if (usage) {
+    promptTokens.add(usage.prompt_tokens || 0);
+    completionTokens.add(usage.completion_tokens || 0);
+  }
 
   sleep(1);
 }

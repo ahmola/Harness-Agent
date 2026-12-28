@@ -18,15 +18,31 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직�
 
 - 동시 사용자 1 → 5 → 10명으로 단계적으로 증가
 - 스트리밍 요청, 응답 길이 고정(`max_tokens: 256`)
+- 사용자 수를 줄이거나 테스트를 끝낼 때 **대기열에 있던 요청이 끝날 때까지 기다림**(`gracefulRampDown`, `gracefulStop` 10분). 기본값(30초)이면 대기 중이던 요청이 `interrupted`로 버려지고 성공률에서도 빠져, 결과가 실제보다 좋아 보입니다.
+- 요청 타임아웃 600초 (대기열이 길어도 끊기지 않도록)
 
 ## 측정 지표
 
+시작 전 인증 확인 요청은 빼고 **채팅 요청만** 집계합니다. 요청 1건의 TTFT·생성 속도는 k6로 정확히 잴 수 없으므로(응답을 끝까지 받은 뒤 처리) `smoke` 점검에서 봅니다. k6는 동시 사용자에 따른 응답 시간과 시스템 전체 처리량을 봅니다.
+
 | 지표 | 의미 |
 |---|---|
-| `llm_ttfb` | 첫 바이트까지 시간 (TTFT 근사. 정확한 TTFT는 api-server에서 측정 예정) |
-| `http_req_duration` | 전체 응답 시간 |
-| `llm_tokens_per_sec` | 생성 속도 (스트림 청크 기준 근사) |
-| `http_req_failed` | 실패율 (대기열 초과 등) |
+| `llm_duration` | 요청 → 응답 완료 (대기열 대기 포함) |
+| `llm_requests` | 완료된 채팅 요청 수. 초당 값 = 처리량 |
+| `llm_completion_tokens` | 출력 토큰 수 (응답의 `usage`). 초당 값 = 시스템 전체 토큰 처리량 |
+| `llm_prompt_tokens` | 입력 토큰 수. Hermes 경유면 시스템 프롬프트가 더해져 커짐 |
+| `llm_ttfb` | 첫 바이트까지 시간. **`TARGET=ollama`일 때만** 기록 (Hermes는 빈 첫 청크를 즉시 보내 의미 없음) |
+| `llm_errors` | 실패 (HTTP 오류 + 스트림 안의 실패) |
+
+## 결과 파일
+
+k6 실행 결과는 화면에 출력되면서 `loadtest/results/`에 텍스트로 저장됩니다(git 제외).
+
+```
+loadtest/results/20261228-015838_hermes_np1.txt     # <UTC 시각>_<대상>_np<OLLAMA_NUM_PARALLEL>.txt
+```
+
+파일 맨 위에 대상, 모델, 실험 변수(`.env` 기준)를 기록해서 실험끼리 비교할 수 있습니다. 매초 찍히는 진행 표시는 마지막 한 줄(`N complete and M interrupted`)만 남깁니다. 결과 폴더에 쓸 수 없으면 테스트는 그대로 돌고 화면에만 출력합니다. 이때는 `.env`의 `HERMES_UID`/`HERMES_GID`가 `id -u`/`id -g`와 같은지 확인합니다.
 
 ## 주의: Hermes는 실패해도 HTTP 200을 반환함
 
