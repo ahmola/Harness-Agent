@@ -177,7 +177,7 @@ API 키를 바꾼 뒤 k6 요청이 모두 401로 거절됐습니다. k6는 매�
 
 요구사항: Docker, Docker Compose, (권장) NVIDIA GPU
 
-compose 파일을 도메인별로 나눴습니다. 모두 같은 프로젝트(`harness-agent`)라 따로 띄워도 같은 네트워크에서 서로 이름으로 연결됩니다.
+compose 파일을 도메인별로 나눴습니다. 세 파일 모두 이름을 고정한 같은 네트워크(`harness-agent`)에 붙어, 따로 띄워도 서비스끼리 이름으로 연결됩니다(Hermes → `langfuse-web`, k6 → `prometheus`). 프로젝트 이름도 같아서 한 번에 종료할 수 있습니다.
 
 | 파일 | 도메인 | 구성 |
 |---|---|---|
@@ -191,7 +191,7 @@ docker compose up -d                                            # LLM 서비스.
 docker compose -f monitoring/compose.yaml --env-file .env up -d # 모니터링
 ```
 
-전체 종료는 `docker compose -p harness-agent down`입니다(어느 파일로 띄웠든 함께 종료).
+전체 종료는 `docker compose -p harness-agent down`입니다(어느 파일로 띄웠든 함께 종료). 도메인 하나만 내릴 때 나오는 `Network harness-agent Resource is still in use`는 다른 도메인이 아직 그 네트워크를 쓰고 있다는 뜻이라 무시해도 됩니다.
 
 시작 순서는 healthcheck로 보장됩니다: Ollama(모델 준비) → Hermes(API 응답) → 부하 테스트 도구. 첫 실행의 `up -d`는 다운로드가 끝날 때까지 기다리며, 진행 상황은 `docker compose logs -f ollama`로 확인합니다.
 

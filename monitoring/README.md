@@ -11,7 +11,7 @@ Stack: Prometheus, Grafana, cAdvisor, Pushgateway (+ GPU 사용 시 DCGM exporte
 
 ## 실행
 
-별도 compose로 분리돼 있습니다. LLM 서비스와 같은 프로젝트(`harness-agent`)라 같은 네트워크에서 Ollama·Hermes 컨테이너를 수집하고, k6 결과를 받습니다. 레포 루트에서:
+별도 compose로 분리돼 있습니다. LLM 서비스와 같은 네트워크(`harness-agent`)에 붙어 Ollama·Hermes 컨테이너를 수집하고, k6 결과를 받습니다. 레포 루트에서:
 
 ```bash
 docker compose -f monitoring/compose.yaml --env-file .env up -d

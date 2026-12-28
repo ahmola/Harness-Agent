@@ -5,7 +5,7 @@
 #   Pushgateway: Playwright(브라우저 체감 지연) 결과를 받아 Prometheus에 전달
 #
 # 실행 (레포 루트에서): docker compose -f monitoring/compose.yaml --env-file .env up -d
-#   LLM 서비스(compose.yaml)와 같은 프로젝트라 같은 네트워크에서 Ollama·Hermes 컨테이너를 수집함
+#   LLM 서비스(compose.yaml)와 같은 네트워크(harness-agent)에 붙어 Ollama·Hermes 컨테이너를 수집함
 name: harness-agent
 
 services:
@@ -77,3 +77,9 @@ services:
 volumes:
   prometheus_data:
   grafana_data:
+
+# 세 compose 파일(LLM 서비스·모니터링·Langfuse)이 같은 네트워크에 붙도록 이름을 고정
+#   서비스끼리 이름으로 연결 (hermes → langfuse-web, k6 → prometheus, prometheus → cadvisor)
+networks:
+  default:
+    name: harness-agent

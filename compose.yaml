@@ -4,7 +4,8 @@
 #   k6 ─────▶ API Server ─▶ Hermes Agent ─▶ Ollama            Prometheus ─▶ Grafana
 #                              └─ MCP Server
 #
-# 도메인별로 compose 파일을 나눔. 모두 같은 프로젝트(harness-agent)라 같은 네트워크에서 서로 이름으로 연결됨
+# 도메인별로 compose 파일을 나눔. 모두 같은 네트워크(harness-agent, 파일 맨 아래)에 붙어 서로 이름으로 연결됨
+#   프로젝트 이름도 같아 한 번에 종료할 수 있음
 #   compose.yaml                   LLM 서비스: Ollama, Hermes (+ 부하 도구)
 #   monitoring/compose.yaml        시스템 지표: Prometheus, Grafana, cAdvisor, Pushgateway
 #   llm/observability/compose.yaml 요청 추적: Langfuse (원인 분석할 때만)
@@ -118,3 +119,9 @@ services:
 volumes:
   ollama_data:
   hermes_data:
+
+# 세 compose 파일(LLM 서비스·모니터링·Langfuse)이 같은 네트워크에 붙도록 이름을 고정
+#   서비스끼리 이름으로 연결 (hermes → langfuse-web, k6 → prometheus, prometheus → cadvisor)
+networks:
+  default:
+    name: harness-agent
