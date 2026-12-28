@@ -6,6 +6,7 @@
   total : 응답 완료
   prompt_tokens : 모델이 실제로 읽은 입력 크기 (Hermes가 붙이는 시스템 프롬프트·도구 정의 포함)
 """
+import uuid
 import json, os, sys, time, urllib.request
 
 MODEL = os.environ.get("MODEL", "")
@@ -39,7 +40,12 @@ def run(name):
     body = json.dumps({"model": model, "stream": True, "max_tokens": 256,
                        "stream_options": {"include_usage": True},
                        "messages": [{"role": "user", "content": PROMPT}]}).encode()
-    req = urllib.request.Request(url, body, {"Content-Type": "application/json", **headers})
+    hdrs = {"Content-Type": "application/json", **headers}
+    if name == "hermes":
+        # Hermes는 같은 질문을 같은 세션으로 묶음 → 매번 새 대화로 보내야
+        # 이전 실행의 대화가 쌓이거나 잠긴 세션(unknown_execution)에 걸리지 않음
+        hdrs["X-Hermes-Session-Id"] = f"smoke-{uuid.uuid4().hex[:16]}"
+    req = urllib.request.Request(url, body, hdrs)
     t0 = time.monotonic()
     ttfb = ttft = None
     chunks, usage, text, error = 0, {}, [], None

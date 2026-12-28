@@ -4,6 +4,9 @@
 // - k6는 응답을 끝까지 받은 뒤 처리하므로 청크별 도착 시간을 알 수 없음
 //   → 요청 1건의 TTFT·생성 속도는 smoke 점검(docker compose run --rm smoke)이나 api-server에서 측정
 //   → k6는 동시 사용자에 따른 응답 시간(대기 포함)과 시스템 전체 처리량을 측정
+// - Hermes는 세션 ID를 질문 내용으로 만들고, 같은 세션의 요청은 한 번에 하나씩 처리함
+//   → 여러 사용자가 같은 질문을 보내면 한 줄로 서서 응답 시간이 부풀려짐
+//   → 실제 서비스처럼 요청마다 별도 대화가 되도록 고유한 X-Hermes-Session-Id를 보냄
 // - TARGET=hermes : k6 → Hermes → Ollama   (Harness 포함)
 //   TARGET=ollama : k6 → Ollama             (기준선, Hermes 오버헤드 비교용)
 import http from 'k6/http';
@@ -13,6 +16,8 @@ import { Trend, Counter } from 'k6/metrics';
 
 const TARGET = __ENV.TARGET || 'hermes';
 const MODEL = __ENV.MODEL || 'qwen3:4b-instruct-2507-q4_K_M';
+
+const RUN_ID = Date.now();                               // 실행마다 달라서 이전 테스트의 세션과 겹치지 않음
 
 const ENDPOINTS = {
   hermes: {
@@ -92,6 +97,12 @@ function lastUsage(body) {
   }
 }
 
+// 요청마다 새 대화 (Hermes만 해당). 예: k6-1798469487123-3-12
+function sessionHeader() {
+  if (TARGET !== 'hermes') return {};
+  return { 'X-Hermes-Session-Id': `k6-${RUN_ID}-${exec.vu.idInTest}-${exec.vu.iterationInScenario}` };
+}
+
 export default function () {
   const ep = ENDPOINTS[TARGET];
   const body = JSON.stringify({
@@ -103,7 +114,7 @@ export default function () {
   });
 
   const res = http.post(ep.url, body, {
-    headers: { 'Content-Type': 'application/json', ...ep.headers },
+    headers: { 'Content-Type': 'application/json', ...ep.headers, ...sessionHeader() },
     timeout: '600s',                                      // 대기열이 길어도 끊기지 않도록 (사용자 10명 × 건당 수십 초)
     tags: { name: 'chat' },
   });

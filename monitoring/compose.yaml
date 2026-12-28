@@ -31,7 +31,7 @@ services:
       - 127.0.0.1:3001:3000                         # 3000은 Langfuse가 사용
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?레포 루트에서 docker compose --profile monitoring up -d 로 실행하세요 (이 폴더에서 실행하거나 -f로 지정하면 루트의 .env를 읽지 못함)}   # .env를 못 읽었으면 바로 멈춤
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro   # 데이터소스·대시보드 자동 등록
       - ./grafana/dashboards:/etc/grafana/dashboards:ro       # 대시보드 JSON

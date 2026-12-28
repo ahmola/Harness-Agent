@@ -162,7 +162,7 @@ k6 실행 스크립트가 `set: illegal option -o pipefail`, `^M: not found`로 
 Hermes가 Ollama에 보내는 요청을 확인해 보니, 컨텍스트 크기를 지정하지 않고 모델 최대값(256k)을 기준으로 동작하는 것을 확인했습니다. Ollama는 `.env`의 64k로 동작하므로, 대화가 길어지면 Hermes가 요약하기 전에 Ollama에서 입력이 잘립니다. Hermes 설정에 `ollama_num_ctx: ${OLLAMA_CONTEXT_LENGTH}`를 넣어 두 값을 맞췄습니다. 이제 요청마다 `num_ctx: 65536`을 함께 보냅니다.
 
 **하위 폴더의 compose 파일이 `.env`를 읽지 못함**
-Langfuse를 `-f llm/observability/compose.yaml`로 띄우자 Postgres(`superuser password is not specified`), MinIO(`Missing credential`), Redis(`wrong number of arguments`)가 함께 실패했습니다. Compose는 `.env`를 실행 위치가 아니라 지정한 compose 파일의 폴더에서 찾아서, 루트의 `.env`를 읽지 못하고 비밀번호가 모두 빈 값이 됐습니다. 도메인별 파일은 그대로 두고, 루트 `compose.yaml`이 include로 모아 profile로 골라 띄우게 바꿨습니다. 명령이 항상 루트에서 실행되니 `--env-file` 없이도 `.env`를 읽습니다.
+Langfuse를 `-f llm/observability/compose.yaml`로 띄우자 Postgres(`superuser password is not specified`), MinIO(`Missing credential`), Redis(`wrong number of arguments`)가 함께 실패했습니다. Compose는 `.env`를 실행 위치가 아니라 지정한 compose 파일의 폴더에서 찾아서, 루트의 `.env`를 읽지 못하고 비밀번호가 모두 빈 값이 됐습니다. 도메인별 파일은 그대로 두고, 루트 `compose.yaml`이 include로 모아 profile로 골라 띄우게 바꿨습니다. 명령이 항상 루트에서 실행되니 `--env-file` 없이도 `.env`를 읽습니다. 그래도 `llm/observability` 폴더 안에서 실행하면 그 폴더의 파일만 읽혀 같은 오류가 납니다. 이때는 컨테이너를 만들기 전에 "레포 루트에서 실행하세요"라는 메시지로 바로 멈추게 했습니다(`${POSTGRES_PASSWORD:?...}`).
 
 **Langfuse가 뜨지 않음 (ClickHouse unhealthy)**
 최신 ClickHouse 이미지에서 셸과 `wget`이 빠져, `wget`으로 검사하던 헬스체크가 항상 실패했습니다. `clickhouse client`로 직접 확인하게 바꿨습니다.
@@ -172,6 +172,9 @@ Langfuse를 `-f llm/observability/compose.yaml`로 띄우자 Postgres(`superuser
 
 **Hermes의 보조 LLM 호출(세션 제목 생성)이 본 요청과 자리를 다툼**
 Hermes는 첫 응답 뒤 세션 제목을 만들려고 같은 Ollama에 요청을 한 번 더 보냅니다. `OLLAMA_NUM_PARALLEL=1`이면 본 요청이 자리를 차지하는 동안 이 요청이 대기하다 30초 타임아웃으로 실패했습니다. 부하 테스트에서는 요청마다 새 세션이라 LLM 호출이 두 배가 되어 측정이 왜곡되므로, `hermes-config.yaml`에서 `auxiliary.title_generation.enabled: false`로 껐습니다.
+
+**같은 질문을 보낸 사용자들이 Hermes에서 한 줄로 처리됨**
+Hermes는 별도 지정이 없으면 시스템 프롬프트와 첫 질문으로 세션 ID를 만들고(`api-<해시>`), 같은 세션의 요청은 한 번에 하나씩 처리합니다. k6는 사용자들이 같은 질문 목록을 돌려 보내서, 같은 질문을 보낸 사용자끼리 같은 세션에 묶여 줄을 섰습니다. 가짜 Ollama로 같은 질문 3개를 동시에 보내자 3.7초/7.3초/10.9초로 하나씩 끝났고, 다른 질문 3개는 모두 3.9초에 끝났습니다. 실제 서비스에서는 사용자마다 대화가 다르므로, 이 대기는 테스트 도구가 만든 왜곡입니다. 또 Hermes가 강제 종료되면 처리 중이던 세션이 잠기는데(`unknown_execution`), 매번 `"안녕"`을 보내는 smoke가 그 세션에 계속 걸렸습니다. k6와 smoke가 요청마다 고유한 `X-Hermes-Session-Id`를 보내게 해서 요청마다 새 대화가 되게 했습니다. 이 수정 전의 k6 결과에는 이 대기가 섞여 있을 수 있습니다.
 
 **`.env`를 바꿔도 실행 중인 컨테이너에는 반영되지 않음**
 API 키를 바꾼 뒤 k6 요청이 모두 401로 거절됐습니다. k6는 매번 새로 만들어져 새 키를 읽지만, Hermes는 처음 만들어질 때의 키를 그대로 갖고 있었습니다. `docker compose up -d --force-recreate hermes`로 컨테이너를 다시 만들어 해결했습니다.
