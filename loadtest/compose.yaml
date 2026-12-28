@@ -29,12 +29,20 @@ services:
     depends_on:
       hermes:
         condition: service_healthy                  # 모델 준비 전에 측정하면 결과가 전부 실패로 왜곡됨
+    user: "${HERMES_UID}:${HERMES_GID}"             # 결과 파일을 호스트 사용자 소유로 생성
+    entrypoint: ["sh", "/scripts/run.sh"]           # k6 실행 + 결과를 ./results 에 텍스트로 저장
     volumes:
       - ./k6:/scripts:ro
+      - ./results:/results                          # 결과 파일 (git 제외)
     environment:
       TARGET: ${LOADTEST_TARGET}                    # hermes | ollama (Hermes 오버헤드 비교용)
       MODEL: ${OLLAMA_CHAT_MODEL}
       HERMES_API_KEY: ${HERMES_API_KEY}
+      # 결과 파일 머리말에 기록할 실험 변수
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL}
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH}
+      OLLAMA_KV_CACHE_TYPE: ${OLLAMA_KV_CACHE_TYPE}
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE}
       # 결과를 Prometheus로 전송 → Grafana에서 확인
       K6_OUT: experimental-prometheus-rw
       K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write

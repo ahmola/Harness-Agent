@@ -38,9 +38,21 @@ services:
       - 127.0.0.1:9091:9091
 
   cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    # v0.55+: containerd 이미지 저장소(최근 Docker 기본값)에서도 컨테이너를 인식
+    #   v0.52는 예전 저장 경로(image/overlay2)만 읽어 "failed to identify the read-write layer ID" 오류 후 수집에서 제외
+    image: gcr.io/cadvisor/cadvisor:v0.55.1
     restart: unless-stopped
     privileged: true
+    # containerd 소켓 위치가 설치 방식마다 달라 있는 쪽을 찾아 전달 (일반 설치 / dockerd가 직접 띄운 containerd)
+    entrypoint:
+      - sh
+      - -c
+      - |
+        for s in /run/containerd/containerd.sock /run/docker/containerd/containerd.sock; do
+          [ -S "$$s" ] && exec /usr/bin/cadvisor -logtostderr --containerd="$$s"
+        done
+        echo "containerd 소켓을 찾지 못함: 컨테이너 이름표(compose 서비스명) 없이 수집" >&2
+        exec /usr/bin/cadvisor -logtostderr
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro
