@@ -27,7 +27,7 @@ k6보다 먼저 띄워야 결과가 Grafana에 남습니다. 꺼져 있으면 k6
 |---|---|
 | k6 | 요청 수, 오류 수, 응답 시간, 입력·출력 토큰 |
 | Playwright | 체감 TTFT, 체감 완료 시간 |
-| api-server | 서버 측 응답 시간, 동시 요청 수 (구현 예정) |
+| gateway | 서버 측 응답 시간, 동시 요청 수 (구현 예정) |
 | cAdvisor | Ollama·Hermes 컨테이너 CPU·메모리 |
 | DCGM exporter | GPU 사용률·메모리 (선택) |
 
@@ -44,6 +44,6 @@ k6보다 먼저 띄워야 결과가 Grafana에 남습니다. 꺼져 있으면 k6
 | 자원 사용 | Ollama·Hermes 컨테이너 CPU·메모리 | cAdvisor |
 | 사용자 체감 지연 (접혀 있음) | 체감 TTFT, 체감 완료 시간 | Playwright (실행했을 때만) |
 
-뺀 것: GPU(GPU 없이 동작), 첫 바이트까지 시간(Hermes가 빈 청크를 먼저 보내 의미 없음), API Server 지표(구현할 때 추가)
+뺀 것: GPU(GPU 없이 동작), 첫 바이트까지 시간(Hermes가 빈 청크를 먼저 보내 의미 없음), 게이트웨이 지표(구현할 때 추가)
 
 화면에서 수정할 수 있지만 재시작하면 파일 내용으로 돌아갑니다. 바꾼 내용을 남기려면 Grafana에서 JSON을 내보내 파일에 덮어씁니다.
