@@ -1,6 +1,6 @@
 # 서비스용 모델 harness-chat 정의
 # Hermes·k6·smoke는 모두 이 이름(harness-chat)으로 요청합니다.
-# ollama-init 컨테이너가 시작할 때 FROM 모델을 받고(없을 때만) 이 파일로 harness-chat을 등록합니다 (compose.yaml).
+# Ollama 컨테이너가 시작할 때 FROM 모델을 받고(없을 때만) 이 파일로 harness-chat을 등록합니다 (start.sh).
 # 가중치는 FROM 모델과 같은 파일을 공유하므로 디스크·메모리를 더 쓰지 않습니다.
 
 # 생각 모드 없는 instruct 버전 (TTFT가 생각 길이에 따라 흔들리지 않음)

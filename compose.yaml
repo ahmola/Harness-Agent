@@ -42,14 +42,18 @@ services:
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH} # 컨텍스트 길이. 클수록 메모리 사용 증가
       OLLAMA_FLASH_ATTENTION: ${OLLAMA_FLASH_ATTENTION}
       OLLAMA_KV_CACHE_TYPE: ${OLLAMA_KV_CACHE_TYPE}   # KV 캐시 정밀도 (f16 | q8_0 | q4_0)
-    # 서버만 실행 (모델 준비는 ollama-init이 담당)
+    # 서버 실행 → 모델이 없으면 받음 → Modelfile로 harness-chat 등록 (llm/serving/start.sh)
+    entrypoint: ["sh", "/serving/start.sh"]
+    # harness-chat이 등록돼야 healthy → Hermes가 이때부터 시작
     healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 5s
+      test: ["CMD-SHELL", "ollama show harness-chat > /dev/null 2>&1"]
+      interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 3
+      start_period: 60m                               # 첫 다운로드 시간 (이 동안의 실패는 무시)
     volumes:
       - ollama_data:/root/.ollama                     # 모델 파일 (재시작해도 유지)
+      - ./llm/serving:/serving:ro                     # 시작 스크립트, Modelfile
     # NVIDIA GPU 사용 시 주석 해제
     # deploy:
     #   resources:
@@ -59,36 +63,14 @@ services:
     #           count: all
     #           capabilities: [gpu]
 
-  # 모델 준비 (일회성): Modelfile의 FROM 모델을 받고(없을 때만) harness-chat을 등록한 뒤 종료
-  #   DB 마이그레이션을 별도 컨테이너로 돌리는 것과 같은 패턴. 준비 과정만 따로 보려면 docker compose logs ollama-init
-  #   Modelfile을 바꾸면 docker compose up -d 로 다시 실행됨
-  ollama-init:
-    image: ollama/ollama:latest
-    depends_on:
-      ollama:
-        condition: service_healthy
-    environment:
-      OLLAMA_HOST: http://ollama:11434                # 이 컨테이너의 ollama 명령이 ollama 서버에 요청하게 함
-    volumes:
-      - ./llm/serving/Modelfile:/Modelfile:ro
-    entrypoint:
-      - sh
-      - -c
-      - |
-        set -e
-        base=$$(awk '/^FROM/ {print $$2; exit}' /Modelfile)
-        ollama show "$$base" > /dev/null 2>&1 || ollama pull "$$base"
-        ollama create harness-chat -f /Modelfile
-    restart: "no"
-
   # ═══════════════ Harness ═══════════════
   hermes:                                             # LLM Orchestration
     image: nousresearch/hermes-agent:v1.0.8           # config 스키마와 맞추기 위해 버전 고정
     restart: unless-stopped
     command: gateway run
     depends_on:
-      ollama-init:
-        condition: service_completed_successfully     # 모델 준비(다운로드·harness-chat 등록)가 끝난 뒤 시작
+      ollama:
+        condition: service_healthy                    # 모델 다운로드와 harness-chat 등록이 끝난 뒤 시작
     # API 서버가 응답해야 healthy → 부하 테스트 도구가 이때부터 시작
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8642/health"]
