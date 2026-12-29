@@ -64,11 +64,20 @@ export const options = {
   tags: { target: TARGET },
 };
 
-const PROMPTS = [
-  '로컬 LLM을 서비스에 연동할 때 주의할 점을 3가지로 정리해줘.',
-  'HTTP 캐시와 애플리케이션 캐시의 차이를 짧게 설명해줘.',
-  '멀티스레드와 멀티프로세스를 언제 써야 하는지 예시와 함께 알려줘.',
-];
+// 질문 목록: prompts.json (모두 30자, 같은 형식)
+// 고유 질문 사이사이에 반복 질문을 3번씩 연달아 끼워 넣음 → 프롬프트 캐시 확인용
+//   예: u0 u1 u2 R1 R1 R1 u3 ... u17 R2 R2 R2 u18 ... u32 R3 R3 R3 u33 ...
+const PROMPTS = (() => {
+  const { unique, repeat } = JSON.parse(open('./prompts.json'));
+  const insertAfter = [2, 17, 32];                       // 첫 반복은 사용자 1명 구간에 들어가도록 앞쪽에
+  const seq = [];
+  unique.forEach((q, i) => {
+    seq.push(q);
+    const k = insertAfter.indexOf(i);
+    if (k >= 0) seq.push(repeat[k], repeat[k], repeat[k]);
+  });
+  return seq;
+})();
 
 // 시작 전 한 번: 대상에 연결·인증이 되는지 확인. 실패하면 부하를 걸지 않고 바로 중단
 // (인증 실패 상태로 돌리면 401이 수 ms 만에 돌아와 초당 수백 건을 보내고, 결과도 의미가 없음)
@@ -111,7 +120,9 @@ export default function () {
     stream_options: { include_usage: true },             // Ollama도 마지막 청크에 토큰 수를 보내도록
     // max_tokens를 보내지 않음: 실제 서비스처럼 모델이 원래 길이대로 답하게 함
     // (응답 길이가 요청마다 달라지므로 실험 비교는 전체 시간보다 출력 토큰 처리량으로 함)
-    messages: [{ role: 'user', content: PROMPTS[__ITER % PROMPTS.length] }],
+    // 테스트 전체 순번으로 고름: 사용자마다 다른 질문을 받음
+    // (사용자별 반복 횟수(__ITER)로 고르면 모든 사용자가 같은 순서로 같은 질문을 보내 서로 겹침)
+    messages: [{ role: 'user', content: PROMPTS[exec.scenario.iterationInTest % PROMPTS.length] }],
   });
 
   const res = http.post(ep.url, body, {
