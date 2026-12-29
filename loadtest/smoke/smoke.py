@@ -1,4 +1,4 @@
-"""단일 요청 점검: 같은 질문을 Ollama 직접 / Hermes 경유로 보내 구간별 시간을 비교
+"""단일 요청 점검: 같은 질문을 Ollama 직접 / Hermes 경유 / Gateway 경유로 보내 구간별 시간을 비교
 
 부하 테스트 전에 "한 건이 제대로, 얼마나 걸려서 처리되는지"를 확인하는 용도.
   TTFB  : 첫 바이트 (Hermes는 빈 첫 청크를 바로 보내므로 TTFT와 다름)
@@ -11,11 +11,13 @@ import json, os, sys, time, urllib.request
 
 MODEL = os.environ.get("MODEL", "")
 KEY = os.environ.get("HERMES_API_KEY", "")
+GATEWAY_KEY = os.environ.get("GATEWAY_API_KEY", "")
 PROMPT = os.environ.get("PROMPT", "안녕")
 TIMEOUT = float(os.environ.get("TIMEOUT", "600"))
 TARGETS = {
     "ollama": ("http://ollama:11434/v1/chat/completions", MODEL, {}),
     "hermes": ("http://hermes:8642/v1/chat/completions", "hermes-agent", {"Authorization": f"Bearer {KEY}"}),
+    "gateway": ("http://gateway:4000/v1/chat/completions", "harness-chat", {"Authorization": f"Bearer {GATEWAY_KEY}"}),
 }
 
 
@@ -41,7 +43,7 @@ def run(name):
                        "stream_options": {"include_usage": True},
                        "messages": [{"role": "user", "content": PROMPT}]}).encode()
     hdrs = {"Content-Type": "application/json", **headers}
-    if name == "hermes":
+    if name in ("hermes", "gateway"):     # 게이트웨이는 x- 헤더를 Hermes로 그대로 전달
         # Hermes는 같은 질문을 같은 세션으로 묶음 → 매번 새 대화로 보내야
         # 이전 실행의 대화가 쌓이거나 잠긴 세션(unknown_execution)에 걸리지 않음
         hdrs["X-Hermes-Session-Id"] = f"smoke-{uuid.uuid4().hex[:16]}"
@@ -58,6 +60,9 @@ def run(name):
                 if not line.startswith("data:") or line == "data: [DONE]":
                     continue
                 d = json.loads(line[5:])
+                if "error" in d:                # 게이트웨이 경유: LiteLLM이 스트림 안의 실패를 error 이벤트로 바꿔 보냄
+                    error = f"스트림 안에서 실패 — HTTP는 200: {str(d['error'].get('message', d['error']))[:200]}"
+                    continue
                 usage = d.get("usage") or usage
                 for c in d.get("choices", []):
                     if c.get("finish_reason") == "error":
@@ -75,7 +80,7 @@ def run(name):
     total = time.monotonic() - t0
     fmt = lambda v: f"{v:6.2f}s" if v is not None else "     -"
     gen = (total - ttft) if ttft else 0
-    print(f"[{name:6}] TTFB {fmt(ttfb)} | TTFT {fmt(ttft)} | total {fmt(total)} | "
+    print(f"[{name:7}] TTFB {fmt(ttfb)} | TTFT {fmt(ttft)} | total {fmt(total)} | "
           f"prompt_tokens {usage.get('prompt_tokens', '-')} | completion_tokens {usage.get('completion_tokens', '-')} | "
           f"{(chunks / gen) if gen > 0 else 0:.1f} chunks/s")
     if error:
@@ -89,7 +94,7 @@ def run(name):
 if __name__ == "__main__":
     print(f"질문: {PROMPT!r} | 모델: {MODEL}")
     print(f"Ollama 상태(요청 전): {ollama_status()}")
-    targets = sys.argv[1:] or ["ollama", "hermes"]
+    targets = sys.argv[1:] or ["ollama", "hermes", "gateway"]
     results = [run(t) for t in targets]
     print(f"Ollama 상태(요청 후): {ollama_status()}")
     sys.exit(0 if all(results) else 1)

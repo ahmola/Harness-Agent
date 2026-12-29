@@ -9,7 +9,7 @@
 #   모두 같은 네트워크(harness-agent, 파일 맨 아래)에 붙어 서로 이름으로 연결됨
 #
 #   파일                           도메인                                          profile
-#   compose.yaml                   LLM 서비스: Ollama, Hermes                       (항상)
+#   compose.yaml                   LLM 서비스: Ollama, Hermes, Gateway              (항상)
 #   monitoring/compose.yaml        시스템 지표: Prometheus, Grafana, cAdvisor, Pushgateway  monitoring
 #   llm/observability/compose.yaml 요청 추적: Langfuse (원인 분석할 때만)            langfuse
 #   loadtest/compose.yaml          부하 도구: smoke, k6, Playwright                 loadtest (run으로 실행)
@@ -96,17 +96,30 @@ services:
       - hermes_data:/opt/data                                         # 세션·상태 DB (SQLite). named volume이어야 Docker Desktop에서도 WAL 사용
       - ./llm/orchestration/hermes-config.yaml:/opt/data/config.yaml  # 모델·실행 예산·MCP 설정
 
+  # LLM 게이트웨이 (LiteLLM): 클라이언트의 진입점. 중계, 지표, 응답 캐시·동시 실행 제한 실험
+  #   설정: llm/gateway/config.yaml, TTFT 보완 콜백: llm/gateway/hermes_ttft.py
+  gateway:
+    image: ghcr.io/berriai/litellm:v1.108.35-lts      # 장기 지원(LTS) 버전 고정
+    depends_on:
+      hermes:
+        condition: service_healthy
+    # 4000: API (GATEWAY_API_KEY 필요) / 4001: Prometheus 지표 전용 (인증 없음, 외부에 열지 않음)
+    command: ["--config", "/config/config.yaml", "--port", "4000", "--prometheus_metrics_port", "4001"]
+    environment:
+      LITELLM_MASTER_KEY: ${GATEWAY_API_KEY}           # 클라이언트가 보내는 키. 없으면 LiteLLM이 시작을 거부함
+      HERMES_API_KEY: ${HERMES_API_KEY}
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"             # 시작할 때 모델 가격표를 인터넷에서 받지 않음
+    volumes:
+      - ./llm/gateway:/config:ro                       # /app은 이미지의 실행 파일 위치라 덮으면 안 됨
+    ports: ["127.0.0.1:4000:4000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
   # ─── 구현 예정 (코드 작성 후 주석 해제) ───
-  # gateway:             # LLM 게이트웨이 (FastAPI): 요청 중계(SSE), 지표 노출(/metrics), 동시 실행 제한·캐시 실험
-  #   build: ./llm/gateway
-  #   environment:
-  #     HERMES_BASE_URL: http://hermes:8642/v1
-  #     HERMES_API_KEY: ${HERMES_API_KEY}
-  #   ports: ["127.0.0.1:8080:8080"]
-  #   depends_on:
-  #     hermes:
-  #       condition: service_healthy
-  #
   # mcp-server:          # 도구: query_data (읽기 전용). 도구 호출이 섞인 실제 에이전트 부하 재현
   #   build: ./llm/mcp-server
   #

@@ -10,7 +10,8 @@
 ## 실행: k6
 
 ```bash
-docker compose run --rm k6 run /scripts/chat.js                    # Hermes 경유
+docker compose run --rm k6 run /scripts/chat.js                    # Gateway 경유 (기본, 실제 서비스 경로)
+docker compose run --rm -e TARGET=hermes k6 run /scripts/chat.js   # Hermes 직접 (게이트웨이 비용 비교)
 docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직접 (기준선)
 ```
 
@@ -36,7 +37,7 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직�
 | `llm_requests` | 완료된 채팅 요청 수. 초당 값 = 처리량 |
 | `llm_completion_tokens` | 출력 토큰 수 (응답의 `usage`). 초당 값 = 시스템 전체 토큰 처리량 |
 | `llm_prompt_tokens` | 입력 토큰 수. Hermes 경유면 시스템 프롬프트가 더해져 커짐 |
-| `llm_ttfb` | 첫 바이트까지 시간. **`TARGET=ollama`일 때만** 기록 (Hermes는 빈 첫 청크를 즉시 보내 의미 없음) |
+| `llm_ttfb` | 첫 바이트까지 시간. **`TARGET=ollama`일 때만** 기록 (Hermes는 빈 첫 청크를 즉시 보내 의미 없음). 게이트웨이 경유의 TTFT는 Grafana의 게이트웨이 행(`gateway_ttft_seconds`)에서 봄 |
 | `llm_errors` | 실패 (HTTP 오류 + 스트림 안의 실패) |
 
 ## 결과 파일
@@ -74,11 +75,11 @@ docker compose run --rm -e SCENARIO=k6-10vus playwright              # 같은 �
 
 ## 단일 요청 점검 (`smoke`)
 
-부하를 걸기 전에 요청 한 건이 제대로, 얼마나 걸려서 처리되는지 확인합니다. 같은 질문을 Ollama에 직접, 그리고 Hermes를 거쳐 보내 구간별 시간을 비교합니다. k6와 같은 경로(컨테이너 네트워크 안의 HTTP API)를 쓰므로, Hermes CLI로 직접 질문하는 것과 달리 실제 아키텍처의 동작을 그대로 봅니다.
+부하를 걸기 전에 요청 한 건이 제대로, 얼마나 걸려서 처리되는지 확인합니다. 같은 질문을 Ollama에 직접, Hermes를 거쳐, 게이트웨이를 거쳐 보내 구간별 시간을 비교합니다. k6와 같은 경로(컨테이너 네트워크 안의 HTTP API)를 쓰므로, Hermes CLI로 직접 질문하는 것과 달리 실제 아키텍처의 동작을 그대로 봅니다.
 
 ```bash
-docker compose run --rm smoke                          # Ollama 직접 + Hermes 경유
-docker compose run --rm smoke hermes                   # Hermes만
+docker compose run --rm smoke                          # Ollama 직접 + Hermes 경유 + Gateway 경유
+docker compose run --rm smoke gateway                  # Gateway만
 docker compose run --rm -e PROMPT="도커가 뭐야?" smoke    # 질문 바꾸기
 ```
 
@@ -86,6 +87,7 @@ docker compose run --rm -e PROMPT="도커가 뭐야?" smoke    # 질문 바꾸�
 Ollama 상태(요청 전): qwen3:4b-... | 메모리 7.0GB | CPU | context 65536
 [ollama] TTFB   0.21s | TTFT   0.21s | total   0.71s | prompt_tokens 44  | ...
 [hermes] TTFB   0.00s | TTFT   0.43s | total   1.00s | prompt_tokens 702 | ...
+[gateway] TTFB   0.03s | TTFT   0.44s | total   1.01s | prompt_tokens 702 | ...
 ```
 
 | 항목 | 보는 것 |

@@ -14,12 +14,17 @@ import exec from 'k6/execution';
 import { check, sleep } from 'k6';
 import { Trend, Counter } from 'k6/metrics';
 
-const TARGET = __ENV.TARGET || 'hermes';
+const TARGET = __ENV.TARGET || 'gateway';
 const MODEL = __ENV.MODEL || 'harness-chat';             // Hermes와 같은 모델·설정 (llm/serving/Modelfile)
 
 const RUN_ID = Date.now();                               // 실행마다 달라서 이전 테스트의 세션과 겹치지 않음
 
 const ENDPOINTS = {
+  gateway: {                                             // 기본: 게이트웨이 → Hermes → Ollama (실제 서비스 경로)
+    url: 'http://gateway:4000/v1/chat/completions',
+    model: 'harness-chat',
+    headers: { Authorization: `Bearer ${__ENV.GATEWAY_API_KEY}` },
+  },
   hermes: {
     url: 'http://hermes:8642/v1/chat/completions',
     model: 'hermes-agent',
@@ -108,7 +113,7 @@ function lastUsage(body) {
 
 // 요청마다 새 대화 (Hermes만 해당). 예: k6-1798469487123-3-12
 function sessionHeader() {
-  if (TARGET !== 'hermes') return {};
+  if (TARGET === 'ollama') return {};                    // 게이트웨이는 x- 헤더를 Hermes로 그대로 전달
   return { 'X-Hermes-Session-Id': `k6-${RUN_ID}-${exec.vu.idInTest}-${exec.vu.iterationInScenario}` };
 }
 
@@ -134,7 +139,8 @@ export default function () {
 
   const ok = check(res, {
     'status 200': (r) => r.status === 200,
-    'no stream error': (r) => !/"finish_reason":\s*"error"/.test(r.body || ''),
+    // Hermes 직접: 마지막 조각의 finish_reason "error" / 게이트웨이 경유: LiteLLM이 이를 {"error": ...} 이벤트로 바꿔 보냄
+    'no stream error': (r) => !/"finish_reason":\s*"error"|^data:\s*\{"error"/m.test(r.body || ''),
   });
   if (!ok) {
     llmErrors.add(1);

@@ -6,9 +6,10 @@ scrape_configs:
     static_configs:
       - targets: ["cadvisor:8080"]
 
-  - job_name: gateway          # TTFT, 응답 시간, 동시 요청 수 등 (게이트웨이 구현 후)
+  - job_name: gateway          # LLM 게이트웨이(LiteLLM): TTFT, 응답 시간, 처리 중 요청 수, 캐시 적중
+    metrics_path: /metrics/    # 지표 전용 포트(4001). /metrics는 /metrics/로 넘기는 응답만 줌
     static_configs:
-      - targets: ["gateway:8080"]
+      - targets: ["gateway:4001"]
 
   - job_name: pushgateway      # Playwright 브라우저 체감 지연
     honor_labels: true         # 보낸 쪽의 job·scenario 라벨 유지
