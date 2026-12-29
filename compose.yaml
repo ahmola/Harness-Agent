@@ -43,8 +43,9 @@ services:
       OLLAMA_FLASH_ATTENTION: ${OLLAMA_FLASH_ATTENTION}
       OLLAMA_KV_CACHE_TYPE: ${OLLAMA_KV_CACHE_TYPE}   # KV 캐시 정밀도 (f16 | q8_0 | q4_0)
     # 1) 서버를 띄운 뒤 모델이 디스크에 없으면 받음 (이미 있으면 건너뜀)
-    # 2) 응답 길이 상한을 기본값으로 넣은 서비스용 모델(harness-chat)을 만듦
-    #    Hermes는 클라이언트의 max_tokens를 Ollama에 넘기지 않아서, 긴 응답 하나가 대기열 전체를 붙잡았음
+    # 2) 폭주 방지용 응답 길이 상한을 기본값으로 넣은 서비스용 모델(harness-chat)을 만듦
+    #    Hermes는 클라이언트의 max_tokens를 Ollama에 넘기지 않아, 이대로는 모델이 같은 말을 반복해도 막을 방법이 없음
+    #    성능 수단이 아니라 보호장치라서, 정상 답변은 걸리지 않을 만큼 넉넉하게 둠
     #    가중치는 원본 모델과 공유해 디스크·메모리를 더 쓰지 않음. 시작할 때마다 .env 값으로 다시 만듦
     entrypoint:
       - sh

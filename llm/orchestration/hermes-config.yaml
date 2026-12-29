@@ -2,7 +2,7 @@
 # 전체 옵션: 컨테이너 안 /opt/hermes/cli-config.yaml.example
 
 model:
-  default: "harness-chat"  # Ollama가 시작할 때 OLLAMA_CHAT_MODEL에 응답 길이 상한을 넣어 만든 모델 (compose.yaml 참고)
+  default: "harness-chat"  # Ollama가 시작할 때 OLLAMA_CHAT_MODEL에 폭주 방지용 응답 길이 상한을 넣어 만든 모델 (compose.yaml 참고)
   provider: "custom"                 # OpenAI 호환 엔드포인트 (Ollama)
   base_url: "http://ollama:11434/v1"
   api_key: "ollama"                  # Ollama는 검사하지 않지만 빈 값이면 안 됨
