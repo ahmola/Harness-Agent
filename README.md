@@ -184,7 +184,7 @@ Langfuse로 요청별 시간을 보니, 혼자 보낸 요청은 8초인데 사�
 
 **Hermes가 클라이언트의 `max_tokens`를 무시함**
 k6는 `max_tokens: 256`을 보냈는데 411·425토큰짜리 응답이 나왔습니다. Hermes가 Ollama로 보내는 요청을 캡처해 보니 `options.num_ctx`만 있고 출력 상한은 없었습니다. 클라이언트가 길이를 제한해도 중간 계층이 지키지 않는 연동 문제이고, 모델이 같은 말을 끝없이 반복해도 막을 방법이 없다는 뜻입니다.
-처음에는 상한을 256으로 걸어 응답 시간을 줄이려 했지만, 이는 시스템을 빠르게 한 것이 아니라 일을 덜 시켜 답을 자른 것이라 개선으로 보지 않기로 했습니다. 실제 서비스의 출력 상한은 평소에는 걸리지 않는 보호장치입니다. 그래서 Ollama가 시작할 때 원본 모델에 넉넉한 상한(`num_predict` 2048)을 넣은 서비스용 모델(`harness-chat`)을 만들어 폭주만 막고, 부하 도구는 `max_tokens`를 보내지 않아 모델이 원래 길이대로 답하게 했습니다.
+처음에는 상한을 256으로 걸어 응답 시간을 줄이려 했지만, 이는 시스템을 빠르게 한 것이 아니라 일을 덜 시켜 답을 자른 것이라 개선으로 보지 않기로 했습니다. 실제 서비스의 출력 상한은 평소에는 걸리지 않는 보호장치입니다. 그래서 `llm/serving/Modelfile`에 원본 모델과 넉넉한 상한(`num_predict` 2048)을 넣은 서비스용 모델(`harness-chat`)을 정의해 폭주만 막고, 부하 도구는 `max_tokens`를 보내지 않아 모델이 원래 길이대로 답하게 했습니다.
 
 **입력 토큰이 1~34로 기록됨 (프롬프트 캐시)**
 시스템 프롬프트가 약 3,000자인데 입력 토큰이 1~34로 기록됐습니다. Ollama는 직전 요청과 앞부분이 같으면 그 부분의 KV 캐시를 재사용하고, 새로 계산한 토큰 수만 보고합니다. 첫 요청만 731토큰이었습니다. 그래서 이 값은 "모델이 읽은 입력 크기"가 아니라 "새로 계산한 입력 크기"이고, 시스템 프롬프트를 줄여도 지금은 효과가 작습니다.
@@ -243,7 +243,9 @@ docker compose --profile monitoring up -d  # LLM 서비스 + 모니터링. 첫 �
 
 `docker compose down`만 하면 LLM 서비스만 내려가고 모니터링·Langfuse는 남습니다. `docker compose --profile langfuse down`은 Langfuse와 함께 LLM 서비스까지 내리므로, 하나만 끌 때는 위처럼 서비스 이름으로 `stop`합니다.
 
-시작 순서는 healthcheck로 보장됩니다: Ollama(모델 준비) → Hermes(API 응답) → 부하 테스트 도구. 첫 실행의 `up -d`는 다운로드가 끝날 때까지 기다리며, 진행 상황은 `docker compose logs -f ollama`로 확인합니다.
+시작 순서는 healthcheck로 보장됩니다: Ollama(서버) → ollama-init(모델 다운로드, `harness-chat` 등록 후 종료) → Hermes(API 응답) → 부하 테스트 도구. 첫 실행의 `up -d`는 다운로드가 끝날 때까지 기다리며, 진행 상황은 `docker compose logs -f ollama-init`으로 확인합니다.
+
+모델은 `llm/serving/Modelfile`에서 정의합니다. 원본 모델(`FROM`)에 폭주 방지용 응답 길이 상한을 넣은 서비스용 모델 `harness-chat`을 Hermes와 부하 도구가 함께 씁니다. 모델을 바꾸려면 이 파일의 `FROM`만 바꾸고 `docker compose up -d`를 다시 실행합니다.
 
 GPU 없이 CPU만으로 돌아가는 `qwen3:4b` 2507 instruct(약 2.5GB)를 씁니다. 마지막에 Langfuse로 응답과 도구 호출까지 보므로, 1B급보다 한국어·도구 호출이 쓸 만한 4B를 골랐습니다. 생각 모드(`<think>`)가 없는 instruct 버전이라 TTFT가 생각 길이에 따라 흔들리지 않습니다. Hermes가 64k 컨텍스트를 요구해서 컨텍스트는 줄일 수 없고, 대신 KV 캐시 정밀도를 `OLLAMA_KV_CACHE_TYPE=q4_0`으로 낮춰 약 2.4GB로 줄였습니다(f16 약 9.4GB, q8_0 약 4.7GB). 아주 긴 대화에서는 정확도가 조금 떨어질 수 있지만, 이 테스트의 입력은 약 700토큰이라 영향이 작습니다. Docker 메모리가 12GB 이상이면 `q8_0`으로 올려도 됩니다.
 
@@ -271,6 +273,7 @@ Langfuse (원인 분석할 때만, 처음 한 번 플러그인 설치 필요): [
 ```
 ├─ compose.yaml                   # LLM 서비스 (Ollama, Hermes) + loadtest include
 ├─ llm/
+│  ├─ serving/                    # Ollama 서비스용 모델 정의 (Modelfile)
 │  ├─ orchestration/              # Hermes 설정 (모델, 실행 예산)
 │  ├─ api-server/                 # FastAPI (구현 예정)
 │  ├─ mcp-server/                 # MCP 도구 (구현 예정)

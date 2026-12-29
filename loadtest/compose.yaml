@@ -18,7 +18,7 @@ services:
     volumes:
       - ./smoke:/smoke:ro
     environment:
-      MODEL: harness-chat   # Hermes와 같은 모델 (이름이 다르면 Ollama가 모델을 하나 더 올림)
+      MODEL: harness-chat   # Hermes와 같은 모델·설정으로 비교 (llm/serving/Modelfile)
       HERMES_API_KEY: ${HERMES_API_KEY}
       PYTHONUNBUFFERED: "1"
     entrypoint: ["python", "-I", "/smoke/smoke.py"]                # 인자: ollama | hermes (생략 시 둘 다)
@@ -38,7 +38,7 @@ services:
       - ./results:/results                          # 결과 파일 (git 제외)
     environment:
       TARGET: ${LOADTEST_TARGET}                    # hermes | ollama (Hermes 오버헤드 비교용)
-      MODEL: harness-chat   # Hermes와 같은 모델 (이름이 다르면 Ollama가 모델을 하나 더 올림)
+      MODEL: harness-chat   # Hermes와 같은 모델·설정으로 비교 (llm/serving/Modelfile)
       HERMES_API_KEY: ${HERMES_API_KEY}
       # 결과 파일 머리말에 기록할 실험 변수
       OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL}
