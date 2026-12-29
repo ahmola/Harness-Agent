@@ -19,7 +19,8 @@ auxiliary:
   title_generation:
     enabled: false
 
-# API 요청(k6, API Server)에는 도구를 붙이지 않음
+# API 요청(k6, 게이트웨이)에는 도구를 붙이지 않음
+#   platform_toolsets.api_server는 Hermes 자체의 OpenAI 호환 API 기능 이름 (llm/gateway와 별개)
 #   기본값은 도구 19개 정의를 매 요청에 실어 보내 "안녕" 한 마디도 약 44KB(약 1만 2천 토큰)가 됨
 #   → 비우면 약 2.8KB. GPU 없이도 첫 응답까지 걸리는 시간이 크게 줄어듦
 #   MCP 도구 시나리오를 만들 때 여기에 해당 도구만 추가

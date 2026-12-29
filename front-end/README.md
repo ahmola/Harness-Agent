@@ -30,4 +30,4 @@ performance.mark('chat:first-token');
 performance.mark('chat:done');
 ```
 
-`chat:first-token`은 서버가 첫 청크를 보낸 시점이 아니라 **사용자 화면에 글자가 보인 시점**입니다. 서버 지표(API Server의 TTFT)와 이 값의 차이가 네트워크·렌더링에서 생기는 지연입니다.
+`chat:first-token`은 서버가 첫 청크를 보낸 시점이 아니라 **사용자 화면에 글자가 보인 시점**입니다. 서버 지표(게이트웨이의 TTFT)와 이 값의 차이가 네트워크·렌더링에서 생기는 지연입니다.
