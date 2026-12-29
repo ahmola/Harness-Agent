@@ -42,8 +42,10 @@ services:
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH} # 컨텍스트 길이. 클수록 메모리 사용 증가
       OLLAMA_FLASH_ATTENTION: ${OLLAMA_FLASH_ATTENTION}
       OLLAMA_KV_CACHE_TYPE: ${OLLAMA_KV_CACHE_TYPE}   # KV 캐시 정밀도 (f16 | q8_0 | q4_0)
-      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL}         # healthcheck에서 사용
-    # 서버를 띄운 뒤 모델이 디스크에 없으면 받음 (이미 있으면 건너뜀)
+    # 1) 서버를 띄운 뒤 모델이 디스크에 없으면 받음 (이미 있으면 건너뜀)
+    # 2) 응답 길이 상한을 기본값으로 넣은 서비스용 모델(harness-chat)을 만듦
+    #    Hermes는 클라이언트의 max_tokens를 Ollama에 넘기지 않아서, 긴 응답 하나가 대기열 전체를 붙잡았음
+    #    가중치는 원본 모델과 공유해 디스크·메모리를 더 쓰지 않음. 시작할 때마다 .env 값으로 다시 만듦
     entrypoint:
       - sh
       - -c
@@ -51,10 +53,12 @@ services:
         ollama serve &
         until ollama list > /dev/null 2>&1; do sleep 1; done
         ollama show "${OLLAMA_CHAT_MODEL}" > /dev/null 2>&1 || ollama pull "${OLLAMA_CHAT_MODEL}"
+        printf 'FROM %s\nPARAMETER num_predict %s\n' "${OLLAMA_CHAT_MODEL}" "${OLLAMA_MAX_OUTPUT_TOKENS}" > /tmp/Modelfile
+        ollama create harness-chat -f /tmp/Modelfile
         wait
-    # 모델이 디스크에 있어야 healthy → Hermes가 이때부터 시작
+    # 서비스용 모델이 만들어져야 healthy → Hermes가 이때부터 시작
     healthcheck:
-      test: ["CMD-SHELL", "ollama show \"$${OLLAMA_CHAT_MODEL}\" > /dev/null 2>&1"]
+      test: ["CMD-SHELL", "ollama show harness-chat > /dev/null 2>&1"]
       interval: 10s
       timeout: 5s
       retries: 3

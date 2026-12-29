@@ -101,6 +101,7 @@ flowchart LR
 | 콜드 스타트 | `OLLAMA_KEEP_ALIVE` | 모델 재적재로 생기는 첫 요청 지연 |
 | 컨텍스트 길이 | `OLLAMA_CONTEXT_LENGTH` | 메모리 사용과 속도 변화 |
 | KV 캐시 정밀도 | `OLLAMA_KV_CACHE_TYPE` (f16 / q8_0 / q4_0) | 메모리 절감과 속도·품질 변화 |
+| 응답 길이 상한 | `OLLAMA_MAX_OUTPUT_TOKENS` | 긴 응답이 대기열을 붙잡는 시간과 p95 변화 |
 | 요청 크기 | Hermes 도구 정의 유무 (`platform_toolsets.api_server`) | 입력 토큰 수가 첫 응답 시간에 주는 영향 (44KB vs 2.8KB) |
 | 부하 중 체감 지연 | k6 부하를 거는 동안 Playwright로 화면 사용 | 서버 지표와 사용자 체감의 차이 (네트워크·렌더링 지연) |
 
@@ -179,12 +180,28 @@ Hermes는 별도 지정이 없으면 시스템 프롬프트와 첫 질문으로 
 **Docker 메모리 8GB에서 컨테이너가 차례로 강제 종료됨**
 Ollama(KV 캐시 `q8_0`)·Langfuse·모니터링을 함께 띄우고 k6를 돌리자 Postgres(`database system was not properly shut down`), Redis(worker의 `Socket timeout`), Ollama(`llama-server process has terminated: signal: killed`), Hermes(`exited UNCLEANLY`)가 차례로 메모리 부족으로 죽었습니다. Hermes 로그의 `mem_total_kib: 8127900`으로 Docker 메모리가 8GB인 것을 확인했고, 계산해 보니 `q8_0`일 때 Ollama 하나만 약 7.7GB였습니다. KV 캐시를 `q4_0`으로 낮추고(Ollama 약 5.4GB), ClickHouse에 1.5GB 상한을 걸고, 모니터링과 Langfuse를 번갈아 띄우게 바꿨습니다.
 
+**부하 중 응답 시간의 대부분이 Ollama 앞의 대기였음**
+Langfuse로 요청별 시간을 보니, 혼자 보낸 요청은 8초인데 사용자 10명일 때는 45초에서 259초까지 계속 늘었습니다. 출력 길이(65~425토큰)는 비슷했으므로, 늘어난 시간은 계산이 아니라 `OLLAMA_NUM_PARALLEL=1`에서 앞 요청이 끝나기를 기다린 시간입니다. Hermes는 Ollama 응답을 기다리는 시간을 모델 호출 시간(`LLM call`)으로 기록해서, 대기와 계산이 한 숫자에 섞여 보입니다. 동시 처리 수를 2로 올렸습니다(KV 캐시 메모리도 2배).
+
+**응답 길이 상한(`max_tokens`)이 적용되지 않음**
+k6는 `max_tokens: 256`을 보내는데 411·425토큰짜리 응답이 나왔습니다. Hermes가 Ollama로 보내는 요청을 캡처해 보니 `options.num_ctx`만 있고 출력 상한은 없었습니다. 긴 응답 하나가 Ollama를 오래 붙잡으면 뒤에 선 요청이 모두 그만큼 기다립니다. Ollama가 시작할 때 원본 모델에 `num_predict` 기본값을 넣은 서비스용 모델(`harness-chat`)을 만들고, Hermes와 부하 도구가 그 모델을 쓰게 했습니다.
+
+**입력 토큰이 1~34로 기록됨 (프롬프트 캐시)**
+시스템 프롬프트가 약 3,000자인데 입력 토큰이 1~34로 기록됐습니다. Ollama는 직전 요청과 앞부분이 같으면 그 부분의 KV 캐시를 재사용하고, 새로 계산한 토큰 수만 보고합니다. 첫 요청만 731토큰이었습니다. 그래서 이 값은 "모델이 읽은 입력 크기"가 아니라 "새로 계산한 입력 크기"이고, 시스템 프롬프트를 줄여도 지금은 효과가 작습니다.
+
 **`.env`를 바꿔도 실행 중인 컨테이너에는 반영되지 않음**
 API 키를 바꾼 뒤 k6 요청이 모두 401로 거절됐습니다. k6는 매번 새로 만들어져 새 키를 읽지만, Hermes는 처음 만들어질 때의 키를 그대로 갖고 있었습니다. `docker compose up -d --force-recreate hermes`로 컨테이너를 다시 만들어 해결했습니다.
 
 ## 빠른 시작
 
-요구사항: Docker, Docker Compose, Docker 메모리 8GB 이상 (GPU 불필요)
+요구사항: Docker, Docker Compose, Docker 메모리 10GB 이상 권장 (8GB면 `.env`에서 `OLLAMA_NUM_PARALLEL=1`), GPU 불필요
+
+Windows(WSL2)의 Docker Desktop은 기본으로 PC 메모리의 일부만 씁니다. 늘리려면 `C:\Users\<사용자>\.wslconfig`에 아래를 적고, `wsl --shutdown` 후 Docker Desktop을 다시 켭니다.
+
+```ini
+[wsl2]
+memory=12GB
+```
 
 compose 파일을 도메인별 폴더로 나누고, 루트 `compose.yaml`이 include로 모아 **profile로 골라 띄웁니다.** 명령은 항상 레포 루트에서 실행하므로 `.env`를 자동으로 읽습니다. 모든 서비스가 이름을 고정한 같은 네트워크(`harness-agent`)에 붙어 이름으로 연결됩니다(Hermes → `langfuse-web`, k6 → `prometheus`).
 
@@ -207,16 +224,22 @@ docker compose --profile monitoring up -d  # LLM 서비스 + 모니터링. 첫 �
 | Langfuse → 모니터링으로 되돌리기 (본 측정) | `docker compose stop langfuse-web langfuse-worker postgres clickhouse redis minio` 후 `docker compose --profile monitoring up -d` |
 | 전체 종료 | `docker compose --profile "*" down` |
 
-**메모리 (Docker 메모리 8GB 기준).** Docker VM 자체가 0.5~1GB를 쓰므로 실제로 쓸 수 있는 건 약 7GB입니다. 그래서 모니터링과 Langfuse는 함께 띄우지 않고 번갈아 씁니다.
+**메모리.** KV 캐시는 동시 처리 수(`OLLAMA_NUM_PARALLEL`)만큼 따로 잡히고, Docker VM 자체도 0.5~1GB를 씁니다. 아래는 계산값입니다.
 
-| 구성 | 메모리 (대략) |
+| 구성 | 동시 처리 1 | 동시 처리 2 (기본) |
+|---|---|---|
+| Ollama: 모델 2.5GB + 64k KV 캐시(`q4_0`) 2.4GB × 동시 처리 수 + 작업 공간 0.5GB | 약 5.4GB | 약 7.8GB |
+| Hermes | 약 0.2GB | 약 0.2GB |
+| 모니터링 4개 | 약 0.5GB | 약 0.5GB |
+| Langfuse 6개 (ClickHouse 상한 1.5GB) | 약 2.5GB | 약 2.5GB |
+| **LLM 서비스 + 모니터링 (본 측정)** | **약 6.1GB** | **약 8.5GB** |
+| **LLM 서비스 + Langfuse (원인 분석)** | **약 8.1GB** | **약 10.5GB** |
+
+| Docker 메모리 | 권장 설정 |
 |---|---|
-| Ollama: 모델 2.5GB + 64k KV 캐시(`q4_0`) 2.4GB + 작업 공간 0.5GB | 약 5.4GB |
-| Hermes | 약 0.2GB |
-| 모니터링 4개 | 약 0.5GB |
-| Langfuse 6개 (ClickHouse 상한 1.5GB) | 약 2.5GB |
-| **LLM 서비스 + 모니터링 (본 측정)** | **약 6.1GB** |
-| **LLM 서비스 + Langfuse (원인 분석, 약한 부하만)** | **약 8.1GB, 여유 거의 없음** |
+| 8GB | `OLLAMA_NUM_PARALLEL=1`, 모니터링과 Langfuse를 번갈아 사용 (Langfuse는 약한 부하만) |
+| 10GB | 동시 처리 2로 본 측정, Langfuse는 모니터링 대신 사용 |
+| 12GB 이상 | 동시 처리 2에 모니터링·Langfuse 함께 사용 가능 |
 
 `docker compose down`만 하면 LLM 서비스만 내려가고 모니터링·Langfuse는 남습니다. `docker compose --profile langfuse down`은 Langfuse와 함께 LLM 서비스까지 내리므로, 하나만 끌 때는 위처럼 서비스 이름으로 `stop`합니다.
 

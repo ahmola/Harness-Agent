@@ -43,9 +43,29 @@ Langfuse를 끈 상태에서 Hermes를 쓰면 `Failed to export spans` 로그가
 
 | 지표 | 보는 곳 | 판단 |
 |---|---|---|
-| **요청 내부 단계별 시간** | trace의 `Hermes turn`(요청 전체)과 그 아래 `LLM call`(모델 호출) | 두 시간의 차이가 Hermes 자체 처리 시간. 차이가 크면 Hermes 쪽(설정, 보조 호출), 작으면 모델·대기열 쪽 |
+| **요청 내부 단계별 시간** | trace의 `Hermes turn`과 그 아래 `LLM call`(모델 호출)의 개수와 시간 | 한 요청에 모델을 몇 번 불렀고 각각 얼마나 걸렸는지. `Hermes turn`은 모델 호출 구간만 감싸서 `LLM call`과 시간이 거의 같습니다. Hermes가 요청을 받고 응답을 보내는 시간은 여기 잡히지 않으므로, k6·smoke의 전체 시간에서 `Hermes turn` 시간을 빼서 봅니다. `LLM call`에는 Ollama 대기열에서 기다린 시간도 들어갑니다 |
 | **입력 토큰 구성** | `LLM call`의 Input(실제로 모델에 보낸 메시지)과 입력 토큰 수 | 사용자 질문 대비 시스템 프롬프트·도구 정의가 얼마나 차지하는지 |
 | **느린 요청** | Grafana에서 p95가 튄 시간대를 확인 → Langfuse Tracing에서 그 시간대를 고르고 Latency 순으로 정렬 | 느린 요청만의 공통점: 출력이 긴가, LLM 호출이 여러 번인가, 앞 단계에서 기다렸나 |
+
+### 한 번에 보기 (PowerShell)
+
+요청마다 세 지표를 한 줄로 보여줍니다. 느린 요청이 맨 위에 옵니다. 레포 루트에서 실행합니다.
+
+```powershell
+$PK = (Select-String -Path .env -Pattern '^LANGFUSE_PUBLIC_KEY=(\S+)').Matches[0].Groups[1].Value
+$SK = (Select-String -Path .env -Pattern '^LANGFUSE_SECRET_KEY=(\S+)').Matches[0].Groups[1].Value
+$auth = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("${PK}:${SK}"))
+$r = Invoke-RestMethod -Headers @{Authorization = "Basic $auth"} "http://localhost:3000/api/public/v2/observations?fields=core,basic,usage,metrics,io&limit=100"
+$r.data | Group-Object traceId | ForEach-Object { $turn = $_.Group | Where-Object name -eq 'Hermes turn' | Select-Object -First 1; $llm = @($_.Group | Where-Object type -eq 'GENERATION'); $msgs = $llm[0].input; if ($msgs -is [string]) { $msgs = $msgs | ConvertFrom-Json }; [pscustomobject]@{ 시각 = ([datetime]$turn.startTime).ToLocalTime().ToString('HH:mm:ss'); 전체초 = [math]::Round([double]$turn.latency, 2); LLM호출 = $llm.Count; 오류 = @($llm | Where-Object level -eq 'ERROR').Count; 출력토큰 = [int]($llm | ForEach-Object { $_.usageDetails.output } | Measure-Object -Sum).Sum; 새입력토큰 = [int]($llm | ForEach-Object { $_.usageDetails.input } | Measure-Object -Sum).Sum; 시스템글자 = [int]($msgs | Where-Object role -eq 'system' | ForEach-Object { "$($_.content)".Length } | Measure-Object -Sum).Sum; 질문글자 = [int]($msgs | Where-Object role -eq 'user' | ForEach-Object { "$($_.content)".Length } | Measure-Object -Sum).Sum } } | Sort-Object 전체초 -Descending | Format-Table -AutoSize
+```
+
+| 열 | 지표 | 읽는 법 |
+|---|---|---|
+| `전체초`, `LLM호출`, `오류` | 요청 내부 단계별 시간 | `LLM호출`이 2 이상이면 재시도나 도구 호출로 모델을 여러 번 부른 것. 오류가 있으면 Langfuse에서 그 기록을 열어 메시지 확인 |
+| `새입력토큰`, `시스템글자`, `질문글자` | 입력 토큰 구성 | `새입력토큰`은 Ollama가 프롬프트 캐시를 쓰고 **새로 계산한** 토큰 수. 첫 요청만 전체 크기(약 700)가 나옴 |
+| 맨 위 행들 | 느린 요청 | 출력이 긴지, 호출이 여러 번인지, 같은 시간대에 몰렸는지 비교 |
+
+`limit=100`은 기록 100개(요청 약 50건)입니다. 더 보려면 숫자를 늘립니다.
 
 ## 분석 절차
 

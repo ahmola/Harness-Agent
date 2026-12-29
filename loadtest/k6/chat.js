@@ -15,7 +15,7 @@ import { check, sleep } from 'k6';
 import { Trend, Counter } from 'k6/metrics';
 
 const TARGET = __ENV.TARGET || 'hermes';
-const MODEL = __ENV.MODEL || 'qwen3:4b-instruct-2507-q4_K_M';
+const MODEL = __ENV.MODEL || 'harness-chat';             // Hermes와 같은 모델 (compose.yaml에서 만듦)
 
 const RUN_ID = Date.now();                               // 실행마다 달라서 이전 테스트의 세션과 겹치지 않음
 
