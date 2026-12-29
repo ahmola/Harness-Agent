@@ -15,7 +15,7 @@ import { check, sleep } from 'k6';
 import { Trend, Counter } from 'k6/metrics';
 
 const TARGET = __ENV.TARGET || 'hermes';
-const MODEL = __ENV.MODEL || 'qwen3:4b-instruct-2507-q4_K_M';
+const MODEL = __ENV.MODEL || 'harness-chat';             // Hermes와 같은 모델·설정 (llm/serving/Modelfile)
 
 const RUN_ID = Date.now();                               // 실행마다 달라서 이전 테스트의 세션과 겹치지 않음
 
@@ -109,7 +109,8 @@ export default function () {
     model: ep.model,
     stream: true,
     stream_options: { include_usage: true },             // Ollama도 마지막 청크에 토큰 수를 보내도록
-    max_tokens: 256,                                      // 응답 길이를 고정해 실험 간 비교 가능하게
+    // max_tokens를 보내지 않음: 실제 서비스처럼 모델이 원래 길이대로 답하게 함
+    // (응답 길이가 요청마다 달라지므로 실험 비교는 전체 시간보다 출력 토큰 처리량으로 함)
     messages: [{ role: 'user', content: PROMPTS[__ITER % PROMPTS.length] }],
   });
 

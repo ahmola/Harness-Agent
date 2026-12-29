@@ -42,25 +42,18 @@ services:
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH} # 컨텍스트 길이. 클수록 메모리 사용 증가
       OLLAMA_FLASH_ATTENTION: ${OLLAMA_FLASH_ATTENTION}
       OLLAMA_KV_CACHE_TYPE: ${OLLAMA_KV_CACHE_TYPE}   # KV 캐시 정밀도 (f16 | q8_0 | q4_0)
-      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL}         # healthcheck에서 사용
-    # 서버를 띄운 뒤 모델이 디스크에 없으면 받음 (이미 있으면 건너뜀)
-    entrypoint:
-      - sh
-      - -c
-      - |
-        ollama serve &
-        until ollama list > /dev/null 2>&1; do sleep 1; done
-        ollama show "${OLLAMA_CHAT_MODEL}" > /dev/null 2>&1 || ollama pull "${OLLAMA_CHAT_MODEL}"
-        wait
-    # 모델이 디스크에 있어야 healthy → Hermes가 이때부터 시작
+    # 서버 실행 → 모델이 없으면 받음 → Modelfile로 harness-chat 등록 (llm/serving/start.sh)
+    entrypoint: ["sh", "/serving/start.sh"]
+    # harness-chat이 등록돼야 healthy → Hermes가 이때부터 시작
     healthcheck:
-      test: ["CMD-SHELL", "ollama show \"$${OLLAMA_CHAT_MODEL}\" > /dev/null 2>&1"]
+      test: ["CMD-SHELL", "ollama show harness-chat > /dev/null 2>&1"]
       interval: 10s
       timeout: 5s
       retries: 3
       start_period: 60m                               # 첫 다운로드 시간 (이 동안의 실패는 무시)
     volumes:
       - ollama_data:/root/.ollama                     # 모델 파일 (재시작해도 유지)
+      - ./llm/serving:/serving:ro                     # 시작 스크립트, Modelfile
     # NVIDIA GPU 사용 시 주석 해제
     # deploy:
     #   resources:
@@ -77,7 +70,7 @@ services:
     command: gateway run
     depends_on:
       ollama:
-        condition: service_healthy                    # 모델 다운로드가 끝난 뒤 시작
+        condition: service_healthy                    # 모델 다운로드와 harness-chat 등록이 끝난 뒤 시작
     # API 서버가 응답해야 healthy → 부하 테스트 도구가 이때부터 시작
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8642/health"]

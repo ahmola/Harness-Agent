@@ -37,7 +37,7 @@ def ollama_status():
 
 def run(name):
     url, model, headers = TARGETS[name]
-    body = json.dumps({"model": model, "stream": True, "max_tokens": 256,
+    body = json.dumps({"model": model, "stream": True,
                        "stream_options": {"include_usage": True},
                        "messages": [{"role": "user", "content": PROMPT}]}).encode()
     hdrs = {"Content-Type": "application/json", **headers}

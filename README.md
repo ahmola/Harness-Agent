@@ -85,13 +85,13 @@ flowchart LR
 
 | 지표 | 보는 곳 | 개선으로 이어지는 예 |
 |---|---|---|
-| 요청 내부 단계별 시간 | trace의 `Hermes turn`(전체)과 `LLM call`(모델 호출) | 전체에서 모델 시간을 빼면 Hermes 자체 처리 시간. 크면 Hermes 설정, 작으면 모델·대기열 문제 |
+| 요청 내부 단계별 시간 | trace의 `Hermes turn`과 `LLM call`(모델 호출)의 개수·시간 | 한 요청에 모델을 몇 번 불렀고 각각 얼마나 걸렸는지(대기열 대기 포함). Hermes 자체 처리 시간은 Langfuse에 잡히지 않아 k6·smoke 전체 시간에서 빼서 봄 |
 | 입력 토큰 구성 | `LLM call`의 입력(실제 프롬프트)과 입력 토큰 수 | 질문 14자에 입력 약 700토큰 중 대부분이 시스템 프롬프트(약 2,600자) |
 | 느린 요청 | Grafana에서 p95가 튄 시간대의 trace를 응답 시간 순으로 정렬 | 느린 요청만의 공통점(긴 출력, 여러 번의 LLM 호출, 대기)을 찾음 |
 
 ## 실험 계획
 
-**기준선**: 동시 사용자 1 → 5 → 10명, 응답 길이 고정(`max_tokens: 256`)
+**기준선**: 동시 사용자 1 → 5 → 10명, 응답 길이는 고정하지 않음(실제 서비스처럼 모델이 원래 길이대로 답함). 요청마다 응답 길이가 달라 전체 응답 시간이 흔들리므로, 실험 비교는 **출력 토큰 처리량**(초당 토큰)과 대기 시간을 중심으로 봅니다. 응답 길이를 줄여 시간을 줄이는 것은 일을 덜 시킨 것이라 개선으로 보지 않습니다.
 
 | 실험 | 바꾸는 것 | 확인하려는 것 |
 |---|---|---|
@@ -179,12 +179,29 @@ Hermes는 별도 지정이 없으면 시스템 프롬프트와 첫 질문으로 
 **Docker 메모리 8GB에서 컨테이너가 차례로 강제 종료됨**
 Ollama(KV 캐시 `q8_0`)·Langfuse·모니터링을 함께 띄우고 k6를 돌리자 Postgres(`database system was not properly shut down`), Redis(worker의 `Socket timeout`), Ollama(`llama-server process has terminated: signal: killed`), Hermes(`exited UNCLEANLY`)가 차례로 메모리 부족으로 죽었습니다. Hermes 로그의 `mem_total_kib: 8127900`으로 Docker 메모리가 8GB인 것을 확인했고, 계산해 보니 `q8_0`일 때 Ollama 하나만 약 7.7GB였습니다. KV 캐시를 `q4_0`으로 낮추고(Ollama 약 5.4GB), ClickHouse에 1.5GB 상한을 걸고, 모니터링과 Langfuse를 번갈아 띄우게 바꿨습니다.
 
+**부하 중 응답 시간의 대부분이 Ollama 앞의 대기였음**
+Langfuse로 요청별 시간을 보니, 혼자 보낸 요청은 8초인데 사용자 10명일 때는 45초에서 259초까지 계속 늘었습니다. 출력 길이(65~425토큰)는 비슷했으므로, 늘어난 시간은 계산이 아니라 `OLLAMA_NUM_PARALLEL=1`에서 앞 요청이 끝나기를 기다린 시간입니다. Hermes는 Ollama 응답을 기다리는 시간을 모델 호출 시간(`LLM call`)으로 기록해서, 대기와 계산이 한 숫자에 섞여 보입니다. 동시 처리 수를 2로 올렸습니다(KV 캐시 메모리도 2배).
+
+**Hermes가 클라이언트의 `max_tokens`를 무시함**
+k6는 `max_tokens: 256`을 보냈는데 411·425토큰짜리 응답이 나왔습니다. Hermes가 Ollama로 보내는 요청을 캡처해 보니 `options.num_ctx`만 있고 출력 상한은 없었습니다. 클라이언트가 길이를 제한해도 중간 계층이 지키지 않는 연동 문제이고, 모델이 같은 말을 끝없이 반복해도 막을 방법이 없다는 뜻입니다.
+처음에는 상한을 256으로 걸어 응답 시간을 줄이려 했지만, 이는 시스템을 빠르게 한 것이 아니라 일을 덜 시켜 답을 자른 것이라 개선으로 보지 않기로 했습니다. 실제 서비스의 출력 상한은 평소에는 걸리지 않는 보호장치입니다. 그래서 `llm/serving/Modelfile`에 원본 모델과 넉넉한 상한(`num_predict` 2048)을 넣은 서비스용 모델(`harness-chat`)을 정의해 폭주만 막고, 부하 도구는 `max_tokens`를 보내지 않아 모델이 원래 길이대로 답하게 했습니다.
+
+**입력 토큰이 1~34로 기록됨 (프롬프트 캐시)**
+시스템 프롬프트가 약 3,000자인데 입력 토큰이 1~34로 기록됐습니다. Ollama는 직전 요청과 앞부분이 같으면 그 부분의 KV 캐시를 재사용하고, 새로 계산한 토큰 수만 보고합니다. 첫 요청만 731토큰이었습니다. 그래서 이 값은 "모델이 읽은 입력 크기"가 아니라 "새로 계산한 입력 크기"이고, 시스템 프롬프트를 줄여도 지금은 효과가 작습니다.
+
 **`.env`를 바꿔도 실행 중인 컨테이너에는 반영되지 않음**
 API 키를 바꾼 뒤 k6 요청이 모두 401로 거절됐습니다. k6는 매번 새로 만들어져 새 키를 읽지만, Hermes는 처음 만들어질 때의 키를 그대로 갖고 있었습니다. `docker compose up -d --force-recreate hermes`로 컨테이너를 다시 만들어 해결했습니다.
 
 ## 빠른 시작
 
-요구사항: Docker, Docker Compose, Docker 메모리 8GB 이상 (GPU 불필요)
+요구사항: Docker, Docker Compose, Docker 메모리 10GB 이상 권장 (8GB면 `.env`에서 `OLLAMA_NUM_PARALLEL=1`), GPU 불필요
+
+Windows(WSL2)의 Docker Desktop은 기본으로 PC 메모리의 일부만 씁니다. 늘리려면 `C:\Users\<사용자>\.wslconfig`에 아래를 적고, `wsl --shutdown` 후 Docker Desktop을 다시 켭니다.
+
+```ini
+[wsl2]
+memory=12GB
+```
 
 compose 파일을 도메인별 폴더로 나누고, 루트 `compose.yaml`이 include로 모아 **profile로 골라 띄웁니다.** 명령은 항상 레포 루트에서 실행하므로 `.env`를 자동으로 읽습니다. 모든 서비스가 이름을 고정한 같은 네트워크(`harness-agent`)에 붙어 이름으로 연결됩니다(Hermes → `langfuse-web`, k6 → `prometheus`).
 
@@ -207,20 +224,28 @@ docker compose --profile monitoring up -d  # LLM 서비스 + 모니터링. 첫 �
 | Langfuse → 모니터링으로 되돌리기 (본 측정) | `docker compose stop langfuse-web langfuse-worker postgres clickhouse redis minio` 후 `docker compose --profile monitoring up -d` |
 | 전체 종료 | `docker compose --profile "*" down` |
 
-**메모리 (Docker 메모리 8GB 기준).** Docker VM 자체가 0.5~1GB를 쓰므로 실제로 쓸 수 있는 건 약 7GB입니다. 그래서 모니터링과 Langfuse는 함께 띄우지 않고 번갈아 씁니다.
+**메모리.** KV 캐시는 동시 처리 수(`OLLAMA_NUM_PARALLEL`)만큼 따로 잡히고, Docker VM 자체도 0.5~1GB를 씁니다. 아래는 계산값입니다.
 
-| 구성 | 메모리 (대략) |
+| 구성 | 동시 처리 1 | 동시 처리 2 (기본) |
+|---|---|---|
+| Ollama: 모델 2.5GB + 64k KV 캐시(`q4_0`) 2.4GB × 동시 처리 수 + 작업 공간 0.5GB | 약 5.4GB | 약 7.8GB |
+| Hermes | 약 0.2GB | 약 0.2GB |
+| 모니터링 4개 | 약 0.5GB | 약 0.5GB |
+| Langfuse 6개 (ClickHouse 상한 1.5GB) | 약 2.5GB | 약 2.5GB |
+| **LLM 서비스 + 모니터링 (본 측정)** | **약 6.1GB** | **약 8.5GB** |
+| **LLM 서비스 + Langfuse (원인 분석)** | **약 8.1GB** | **약 10.5GB** |
+
+| Docker 메모리 | 권장 설정 |
 |---|---|
-| Ollama: 모델 2.5GB + 64k KV 캐시(`q4_0`) 2.4GB + 작업 공간 0.5GB | 약 5.4GB |
-| Hermes | 약 0.2GB |
-| 모니터링 4개 | 약 0.5GB |
-| Langfuse 6개 (ClickHouse 상한 1.5GB) | 약 2.5GB |
-| **LLM 서비스 + 모니터링 (본 측정)** | **약 6.1GB** |
-| **LLM 서비스 + Langfuse (원인 분석, 약한 부하만)** | **약 8.1GB, 여유 거의 없음** |
+| 8GB | `OLLAMA_NUM_PARALLEL=1`, 모니터링과 Langfuse를 번갈아 사용 (Langfuse는 약한 부하만) |
+| 10GB | 동시 처리 2로 본 측정, Langfuse는 모니터링 대신 사용 |
+| 12GB 이상 | 동시 처리 2에 모니터링·Langfuse 함께 사용 가능 |
 
 `docker compose down`만 하면 LLM 서비스만 내려가고 모니터링·Langfuse는 남습니다. `docker compose --profile langfuse down`은 Langfuse와 함께 LLM 서비스까지 내리므로, 하나만 끌 때는 위처럼 서비스 이름으로 `stop`합니다.
 
-시작 순서는 healthcheck로 보장됩니다: Ollama(모델 준비) → Hermes(API 응답) → 부하 테스트 도구. 첫 실행의 `up -d`는 다운로드가 끝날 때까지 기다리며, 진행 상황은 `docker compose logs -f ollama`로 확인합니다.
+시작 순서는 healthcheck로 보장됩니다: Ollama(서버 실행, 모델 다운로드, `harness-chat` 등록) → Hermes(API 응답) → 부하 테스트 도구. 첫 실행의 `up -d`는 다운로드가 끝날 때까지 기다리며, 진행 상황은 `docker compose logs -f ollama`로 확인합니다.
+
+모델은 `llm/serving/Modelfile`에서 정의합니다. 원본 모델(`FROM`)에 폭주 방지용 응답 길이 상한을 넣은 서비스용 모델 `harness-chat`을 Hermes와 부하 도구가 함께 씁니다. Ollama 컨테이너가 시작할 때 `llm/serving/start.sh`가 이 파일로 `harness-chat`을 등록합니다. 모델을 바꾸려면 이 파일의 `FROM`만 바꾸고 `docker compose restart ollama`를 실행합니다.
 
 GPU 없이 CPU만으로 돌아가는 `qwen3:4b` 2507 instruct(약 2.5GB)를 씁니다. 마지막에 Langfuse로 응답과 도구 호출까지 보므로, 1B급보다 한국어·도구 호출이 쓸 만한 4B를 골랐습니다. 생각 모드(`<think>`)가 없는 instruct 버전이라 TTFT가 생각 길이에 따라 흔들리지 않습니다. Hermes가 64k 컨텍스트를 요구해서 컨텍스트는 줄일 수 없고, 대신 KV 캐시 정밀도를 `OLLAMA_KV_CACHE_TYPE=q4_0`으로 낮춰 약 2.4GB로 줄였습니다(f16 약 9.4GB, q8_0 약 4.7GB). 아주 긴 대화에서는 정확도가 조금 떨어질 수 있지만, 이 테스트의 입력은 약 700토큰이라 영향이 작습니다. Docker 메모리가 12GB 이상이면 `q8_0`으로 올려도 됩니다.
 
@@ -248,6 +273,7 @@ Langfuse (원인 분석할 때만, 처음 한 번 플러그인 설치 필요): [
 ```
 ├─ compose.yaml                   # LLM 서비스 (Ollama, Hermes) + loadtest include
 ├─ llm/
+│  ├─ serving/                    # Ollama 서비스용 모델 정의 (Modelfile)와 시작 스크립트
 │  ├─ orchestration/              # Hermes 설정 (모델, 실행 예산)
 │  ├─ api-server/                 # FastAPI (구현 예정)
 │  ├─ mcp-server/                 # MCP 도구 (구현 예정)
