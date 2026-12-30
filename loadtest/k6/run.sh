@@ -2,6 +2,7 @@
 # k6 실행 후 결과를 loadtest/results/ 에 텍스트로 저장 (화면에도 그대로 출력)
 #   파일 이름: <UTC 시각>_<대상>_np<OLLAMA_NUM_PARALLEL>.txt
 #   매초 찍히는 진행 표시 줄은 파일에는 마지막 한 줄만 남김
+#   테스트가 끝나면 같은 이름의 .json에 테스트 구간의 Grafana 대시보드 데이터를 저장 (export-dashboard.js)
 set -o pipefail
 mkdir -p /results
 FILE="/results/$(date -u +%Y%m%d-%H%M%S)_${TARGET:-hermes}_np${OLLAMA_NUM_PARALLEL:-x}.txt"
@@ -22,6 +23,7 @@ fi
   echo
 } > "$FILE"
 
+START=$(date +%s)
 k6 "$@" 2>&1 | tee /dev/stderr \
   | awk '
       /^running \(/          { run = $0; next }                  # 진행 표시: 마지막 줄만 남김
@@ -31,6 +33,18 @@ k6 "$@" 2>&1 | tee /dev/stderr \
       END                     { if (run) print run; if (bar) print bar }
     ' >> "$FILE"
 status=$?
+END=$(date +%s)
 
 echo "결과 저장: loadtest/results/$(basename "$FILE")" >&2
+
+# 대시보드 데이터 저장
+#   마지막 수집(5초 간격)과 k6 결과 전송이 Prometheus에 들어올 때까지 잠시 기다림
+#   K6_OUT을 빼고 실행: 이 저장 작업의 지표가 Prometheus로 들어가 대시보드에 섞이지 않도록
+#   Prometheus가 꺼져 있으면(모니터링 미실행) 경고만 하고 테스트 결과에는 영향 없음
+sleep 10
+JSON="${FILE%.txt}.json"
+env -u K6_OUT START="$START" END="$END" OUT="$JSON" \
+  k6 run --quiet --no-usage-report /scripts/export-dashboard.js >&2 \
+  && [ -f "$JSON" ] && echo "대시보드 데이터: loadtest/results/$(basename "$JSON")" >&2
+
 exit $status

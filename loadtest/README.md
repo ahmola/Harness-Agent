@@ -46,10 +46,29 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직�
 k6 실행 결과는 화면에 출력되면서 `loadtest/results/`에 텍스트로 저장됩니다(git 제외).
 
 ```
-loadtest/results/20261228-015838_hermes_np1.txt     # <UTC 시각>_<대상>_np<OLLAMA_NUM_PARALLEL>.txt
+loadtest/results/20261230-010956_gateway_np1.txt    # k6 요약. <UTC 시각>_<대상>_np<OLLAMA_NUM_PARALLEL>.txt
+loadtest/results/20261230-010956_gateway_np1.json   # 테스트 구간의 Grafana 대시보드 데이터
 ```
 
 파일 맨 위에 대상, 모델, 실험 변수(`.env` 기준)를 기록해서 실험끼리 비교할 수 있습니다. 매초 찍히는 진행 표시는 마지막 한 줄(`N complete and M interrupted`)만 남깁니다. 결과 폴더에 쓸 수 없으면 테스트는 그대로 돌고 화면에만 출력합니다. 이때는 `.env`의 `HERMES_UID`/`HERMES_GID`가 `id -u`/`id -g`와 같은지 확인합니다.
+
+### 대시보드 데이터 (`.json`)
+
+테스트가 끝나면 `k6/export-dashboard.js`가 Grafana 대시보드의 패널 쿼리를 그대로 Prometheus에 다시 보내, **테스트 시작부터 끝까지의 시계열**을 5초 간격으로 받아 저장합니다. Prometheus·Grafana의 데이터는 건드리지 않고 복사만 합니다.
+
+- 대시보드 JSON에서 쿼리를 읽으므로, 패널을 추가하거나 고쳐도 이 스크립트는 고칠 필요가 없습니다.
+- Prometheus는 기본으로 15일이 지난 데이터를 지우고, 볼륨을 지우면(`down -v`) 바로 사라집니다. 이 파일은 레포 폴더에 남아 그 뒤에도 숫자를 비교할 수 있습니다. Grafana 화면으로 다시 보려면 Prometheus에 원본이 남아 있어야 합니다.
+- 모니터링(`--profile monitoring`)이 꺼져 있으면 경고만 하고 넘어갑니다. 테스트 결과에는 영향이 없습니다.
+
+```json
+{
+  "range": { "start": "...", "end": "...", "step_seconds": 5 },
+  "panels": [
+    { "title": "컨테이너 CPU", "unit": "percentunit",
+      "queries": [ { "expr": "...", "series": [ { "name": "ollama", "labels": {...}, "values": [["2026-12-30T01:10:00.000Z", 0.93], ...] } ] } ] }
+  ]
+}
+```
 
 ## 주의: Hermes는 실패해도 HTTP 200을 반환함
 
