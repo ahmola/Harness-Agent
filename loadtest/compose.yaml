@@ -49,7 +49,7 @@ services:
       LOADTEST_BASELINE_SECONDS: ${LOADTEST_BASELINE_SECONDS:-}   # 비우면 시작 전에 측정
       LOADTEST_USERS: ${LOADTEST_USERS:-2}                        # control·resubmit·hog의 일반 사용자 수
       LOADTEST_DURATION: ${LOADTEST_DURATION:-5m}                 # control·resubmit·hog의 실행 시간
-      LOADTEST_HOG_PARALLEL: ${LOADTEST_HOG_PARALLEL:-4}          # hog 사용자가 동시에 보내는 요청 수
+      LOADTEST_HOG_PARALLEL: ${LOADTEST_HOG_PARALLEL:-4}          # hog 사용자 1명이 연 탭 수
       # 결과 파일 머리말에 기록할 실험 변수
       OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL}
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH}
