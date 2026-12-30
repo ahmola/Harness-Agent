@@ -19,7 +19,20 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 
 시나리오와 대상은 `.env`의 `LOADTEST_SCENARIO`, `LOADTEST_TARGET`으로 정하고, 한 번만 바꿀 때는 `-e`로 덮어씁니다.
 
-## 시나리오: `k6/chat.js`
+## 파일 구성: `k6/`
+
+| 파일 | 역할 |
+|---|---|
+| `chat.js` | 진입점. 시나리오 정의, 시작 전 준비(연결 확인, 기준 응답 시간 측정), 사용자 유형별 동작 |
+| `lib/config.js` | 환경 변수(`.env`)와 요청 대상(gateway / hermes / ollama)을 한곳에서 읽음 |
+| `lib/client.js` | 채팅 요청 본문·헤더(세션 ID, 사용자 ID) 만들기, 요청 보내기, 연결 확인 |
+| `lib/prompts.js` | 질문 순서 (`prompts.json`을 읽어 시나리오별로 겹치지 않게 고름) |
+| `lib/metrics.js` | 지표 정의, 응답 1건을 성공 / 실패 / 타임아웃 / 거절로 분류 |
+| `prompts.json` | 질문 목록 |
+| `run.sh` | k6를 실행하고 결과 파일·대시보드 데이터를 저장 (compose의 시작 명령) |
+| `export-dashboard.js` | 테스트 구간의 대시보드 데이터를 Prometheus에서 꺼내 저장 |
+
+## 시나리오
 
 일반 백엔드와 다른 LLM 하네스의 과부하 상황을 재현합니다. 요청 하나가 수십 초씩 걸리고, 모델 하나를 모두가 나눠 쓰며, 세션이 있습니다.
 
@@ -132,7 +145,7 @@ docker compose run --rm -e SCENARIO=k6-10vus playwright              # 같은 �
 
 ## 시작 전 확인 (k6 `setup`)
 
-부하를 걸기 전에 대상의 `/v1/models`를 한 번 호출합니다. 401이나 연결 실패면 요청 1건만 보내고 원인과 함께 바로 중단합니다. 통과하면 기준 응답 시간을 측정하고 타임아웃을 정합니다(위 "타임아웃과 굿풋" 참고). Hermes의 401은 대부분 Hermes 데이터 폴더의 `.env`(`/opt/data/.env`)에 남은 예전 `API_SERVER_KEY` 때문입니다(루트 README 트러블슈팅 참고).
+부하를 걸기 전에 대상의 `/v1/models`를 한 번 호출합니다. 401이나 연결 실패면 요청 1건만 보내고 원인과 함께 바로 중단합니다. 통과하면 기준 응답 시간을 측정하고 타임아웃을 정합니다(위 "타임아웃과 굿풋" 참고). 이 준비 단계는 모델 로딩까지 포함해 수 분 걸릴 수 있어, k6 기본 제한(60초) 대신 15분을 줍니다(`setupTimeout`). Hermes의 401은 대부분 Hermes 데이터 폴더의 `.env`(`/opt/data/.env`)에 남은 예전 `API_SERVER_KEY` 때문입니다(루트 README 트러블슈팅 참고).
 
 ## 단일 요청 점검 (`smoke`)
 
