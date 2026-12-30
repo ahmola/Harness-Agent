@@ -9,7 +9,7 @@
 #   모두 같은 네트워크(harness-agent, 파일 맨 아래)에 붙어 서로 이름으로 연결됨
 #
 #   파일                           도메인                                          profile
-#   compose.yaml                   LLM 서비스: Ollama, Hermes                       (항상)
+#   compose.yaml                   LLM 서비스: Ollama, Hermes, Gateway              (항상)
 #   monitoring/compose.yaml        시스템 지표: Prometheus, Grafana, cAdvisor, Pushgateway  monitoring
 #   llm/observability/compose.yaml 요청 추적: Langfuse (원인 분석할 때만)            langfuse
 #   loadtest/compose.yaml          부하 도구: smoke, k6, Playwright                 loadtest (run으로 실행)
@@ -96,21 +96,31 @@ services:
       - hermes_data:/opt/data                                         # 세션·상태 DB (SQLite). named volume이어야 Docker Desktop에서도 WAL 사용
       - ./llm/orchestration/hermes-config.yaml:/opt/data/config.yaml  # 모델·실행 예산·MCP 설정
 
+  # API 게이트웨이 (Caddy): 클라이언트의 진입점. 키 확인·교체, 스트리밍 중계, 동시 요청 제한 실험, 지표
+  #   설정: llm/gateway/Caddyfile
+  gateway:
+    image: caddy:2.11.9-alpine
+    depends_on:
+      hermes:
+        condition: service_healthy
+    environment:
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY}              # 클라이언트가 보내는 키
+      HERMES_API_KEY: ${HERMES_API_KEY}                # 게이트웨이가 Hermes에 보내는 키
+      GATEWAY_MAX_CONCURRENT: ${GATEWAY_MAX_CONCURRENT}  # [실험] 동시 요청 제한 (0 = 없음)
+    volumes:
+      - ./llm/gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+    ports: ["127.0.0.1:8080:8080"]                     # 9180(지표)은 Prometheus만 접근 (외부에 열지 않음)
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
   # ─── 구현 예정 (코드 작성 후 주석 해제) ───
-  # gateway:             # LLM 게이트웨이 (FastAPI): 요청 중계(SSE), 지표 노출(/metrics), 동시 실행 제한·캐시 실험
-  #   build: ./llm/gateway
-  #   environment:
-  #     HERMES_BASE_URL: http://hermes:8642/v1
-  #     HERMES_API_KEY: ${HERMES_API_KEY}
-  #   ports: ["127.0.0.1:8080:8080"]
-  #   depends_on:
-  #     hermes:
-  #       condition: service_healthy
-  #
   # mcp-server:          # 도구: query_data (읽기 전용). 도구 호출이 섞인 실제 에이전트 부하 재현
   #   build: ./llm/mcp-server
   #
-  # web:                 # 채팅 화면 (데모용)
+  # web:                 # 채팅 화면 (데모용). 화면 파일은 게이트웨이(Caddy)가 함께 제공할 예정
   #   build: ./front-end
   #   ports: ["127.0.0.1:5173:80"]
   #   depends_on: [gateway]

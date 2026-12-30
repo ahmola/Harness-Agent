@@ -1,0 +1,49 @@
+# API 게이트웨이 (Caddy). 클라이언트(k6, 화면)의 진입점
+#   - 클라이언트 키(GATEWAY_API_KEY) 확인 → Hermes 키(HERMES_API_KEY)로 바꿔 전달 (Hermes 키는 게이트웨이에만 둠)
+#   - 스트리밍(SSE) 응답을 버퍼링 없이 바로 전달
+#   - [실험] 동시 요청 제한: GATEWAY_MAX_CONCURRENT건이 처리 중이면 새 요청은 기다리지 않고 바로 503
+#   - Prometheus 지표: 9180 포트 (요청 수·응답 코드·처리 중 요청 수·응답 시간)
+# {$VAR}는 시작할 때 환경 변수로 바뀜 → .env를 바꾸면 docker compose up -d --force-recreate gateway
+
+{
+	admin off
+	servers {
+		metrics
+	}
+}
+
+:8080 {
+	handle /health {
+		respond "ok" 200
+	}
+
+	@authorized header Authorization "Bearer {$GATEWAY_API_KEY}"
+	handle @authorized {
+		reverse_proxy hermes:8642 {
+			header_up Authorization "Bearer {$HERMES_API_KEY}"
+			flush_interval -1                    # 응답 조각을 모으지 않고 바로 보냄 (스트리밍)
+
+			# 동시 요청 제한 (0 = 제한 없음)
+			#   Hermes에서 처리 중인 요청이 이 수에 닿으면 Hermes를 "꽉 참"으로 보고,
+			#   다른 대상이 없으므로 기다리지 않고(lb_try_duration 0) 바로 503
+			unhealthy_request_count {$GATEWAY_MAX_CONCURRENT:0}
+			lb_try_duration 0
+		}
+	}
+
+	handle {
+		header Content-Type application/json
+		respond `{"error":{"message":"invalid gateway api key"}}` 401
+	}
+
+	# 동시 요청 제한에 걸린 요청: 빈 503 대신 이유와 재시도 시점을 알려줌
+	handle_errors 503 {
+		header Content-Type application/json
+		header Retry-After 5
+		respond `{"error":{"message":"server busy, retry later"}}` 503
+	}
+}
+
+:9180 {
+	metrics /metrics
+}

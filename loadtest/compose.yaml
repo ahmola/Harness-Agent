@@ -1,6 +1,6 @@
 # 부하 생성과 체감 지연 측정. docker compose up 에는 포함되지 않고, 필요할 때만 실행
-#   실행하면 Ollama(모델 다운로드 완료) → Hermes(API 응답) 순서로 준비될 때까지 기다린 뒤 시작
-#   smoke      : 단일 요청 점검. 같은 질문을 Ollama 직접 / Hermes 경유로 보내 TTFB·TTFT·입력 토큰 비교
+#   실행하면 Ollama(모델 등록) → Hermes → Gateway 순서로 준비될 때까지 기다린 뒤 시작
+#   smoke      : 단일 요청 점검. 같은 질문을 Ollama 직접 / Hermes 경유 / Gateway 경유로 보내 구간별 TTFT 비교
 #     docker compose run --rm smoke
 #   k6         : 서버 부하 (가상 사용자 다수)
 #     docker compose run --rm k6 run /scripts/chat.js
@@ -13,21 +13,22 @@ services:
     image: python:3.12-slim
     profiles: [loadtest]
     depends_on:
-      hermes:
+      gateway:
         condition: service_healthy
     volumes:
       - ./smoke:/smoke:ro
     environment:
       MODEL: harness-chat   # Hermes와 같은 모델·설정으로 비교 (llm/serving/Modelfile)
       HERMES_API_KEY: ${HERMES_API_KEY}
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY}
       PYTHONUNBUFFERED: "1"
-    entrypoint: ["python", "-I", "/smoke/smoke.py"]                # 인자: ollama | hermes (생략 시 둘 다)
+    entrypoint: ["python", "-I", "/smoke/smoke.py"]                # 인자: ollama | hermes | gateway (생략 시 셋 다)
 
   k6:
     image: grafana/k6:latest
     profiles: [loadtest]
     depends_on:
-      hermes:
+      gateway:
         condition: service_healthy                  # 모델 준비 전에 측정하면 결과가 전부 실패로 왜곡됨
     user: "${HERMES_UID}:${HERMES_GID}"             # 결과 파일을 호스트 사용자 소유로 생성
     # k6 실행 + 결과를 ./results 에 텍스트로 저장
@@ -37,14 +38,16 @@ services:
       - ./k6:/scripts:ro
       - ./results:/results                          # 결과 파일 (git 제외)
     environment:
-      TARGET: ${LOADTEST_TARGET}                    # hermes | ollama (Hermes 오버헤드 비교용)
+      TARGET: ${LOADTEST_TARGET}                    # gateway | hermes | ollama (구간별 비용 비교용)
       MODEL: harness-chat   # Hermes와 같은 모델·설정으로 비교 (llm/serving/Modelfile)
       HERMES_API_KEY: ${HERMES_API_KEY}
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY}
       # 결과 파일 머리말에 기록할 실험 변수
       OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL}
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH}
       OLLAMA_KV_CACHE_TYPE: ${OLLAMA_KV_CACHE_TYPE}
       OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE}
+      GATEWAY_MAX_CONCURRENT: ${GATEWAY_MAX_CONCURRENT}
       # 결과를 Prometheus로 전송 → Grafana에서 확인
       K6_OUT: experimental-prometheus-rw
       K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write

@@ -6,9 +6,9 @@ scrape_configs:
     static_configs:
       - targets: ["cadvisor:8080"]
 
-  - job_name: gateway          # TTFT, 응답 시간, 동시 요청 수 등 (게이트웨이 구현 후)
+  - job_name: gateway          # API 게이트웨이(Caddy): 응답 코드별 요청 수(503 = 동시 요청 제한으로 거절), 처리 중 요청 수
     static_configs:
-      - targets: ["gateway:8080"]
+      - targets: ["gateway:9180"]
 
   - job_name: pushgateway      # Playwright 브라우저 체감 지연
     honor_labels: true         # 보낸 쪽의 job·scenario 라벨 유지

@@ -1,40 +1,65 @@
-# LLM Gateway
+# API Gateway
 
-Stack: FastAPI (Python)
+Stack: [Caddy](https://caddyserver.com/) `2.11.9` (공식 이미지, 설정 파일 `Caddyfile` 하나)
 
-클라이언트(k6, 웹 화면)와 Hermes 사이에서 **모델 호출에 대한 공통 처리**를 맡습니다. 회원, 대화 기록 같은 서비스 로직은 두지 않습니다. 업계에서 LLM(AI) 게이트웨이라고 부르는 계층으로, LiteLLM Proxy, Kong AI Gateway 같은 제품이 같은 역할을 합니다.
+클라이언트(k6, 웹 화면)의 진입점입니다. 회원, 대화 기록 같은 서비스 로직은 두지 않습니다.
 
 Hermes의 `api_server`(설정의 `platform_toolsets.api_server`, `.env`의 `API_SERVER_KEY`)는 Hermes 자체의 OpenAI 호환 API 기능 이름이고, 이 게이트웨이와는 별개입니다.
 
-| 역할 | 내용 |
+## 역할
+
+| 역할 | 방법 |
 |---|---|
-| 요청 중계 | Hermes API 키를 서버에만 두고, 스트리밍(SSE) 응답을 그대로 전달 |
-| 지표 노출 | `/metrics`: TTFT(첫 내용 청크 기준), 전체 응답 시간, 동시 요청 수, 실패 수 |
-| 실패 판별 | Hermes의 스트림 내 실패(`finish_reason: "error"`)를 실패로 집계 |
-| 성능 개선 실험 | 동시 실행 제한(세마포어), 응답 캐시 |
+| 키 확인·교체 | 클라이언트의 `GATEWAY_API_KEY`를 확인하고, Hermes에는 `HERMES_API_KEY`로 바꿔 보냄. Hermes 키는 게이트웨이에만 둠 |
+| 스트리밍 중계 | `flush_interval -1`: 응답 조각을 모으지 않고 바로 전달 |
+| 동시 요청 제한 (실험) | `.env`의 `GATEWAY_MAX_CONCURRENT`. 처리 중인 요청이 이 수면 새 요청은 기다리지 않고 바로 503 + `Retry-After` (0 = 제한 없음) |
+| 지표 | Caddy 내장 Prometheus 지표, 9180 포트 (외부에 열지 않음) |
 
-## 노출할 지표 (`/metrics`)
+`.env`를 바꾸면 `docker compose up -d --force-recreate gateway`로 다시 만듭니다.
 
-Grafana 대시보드(`monitoring/grafana/dashboards/llm-load-test.json`)가 아래 이름을 사용합니다.
+## 왜 LLM 게이트웨이(LiteLLM)가 아니라 API 게이트웨이(Caddy)인가
 
-| 지표 | 타입 | 내용 |
+처음에는 LiteLLM을 Hermes 앞에 붙였습니다. 그런데 LLM 게이트웨이는 원래 에이전트 **뒤**, 모델 앞에서 모델 교체·모델 호출 관리를 맡는 계층입니다. 이 프로젝트에서는 모델 호출 분석을 Langfuse가, 모델 교체와 장애 시 전환을 Hermes가 이미 맡고 있어서, Hermes 앞에 필요한 건 API 게이트웨이의 역할뿐이었습니다.
+
+| | LiteLLM (처음) | Caddy (지금) |
 |---|---|---|
-| `llm_ttft_seconds` | Histogram | 요청 수신 → 첫 **내용** 청크 (Hermes의 빈 첫 청크 제외) |
-| `llm_request_duration_seconds` | Histogram | 전체 응답 시간 |
-| `llm_inflight_requests` | Gauge | 처리 중인 요청 수 |
-| `llm_prompt_tokens_total` | Counter | 입력 토큰 누적 (응답 마지막 청크의 `usage`) |
-| `llm_completion_tokens_total` | Counter | 출력 토큰 누적 (응답 마지막 청크의 `usage`) |
-| `llm_requests_failed_total` | Counter | 실패 수 (스트림 안의 `finish_reason: "error"` 포함) |
+| 메모리 | 0.6~0.8GB | 약 10MB |
+| 동시 요청 제한 | 모델별 상한. 자체 재시도를 꺼야 바로 거절 | 기본 기능(`unhealthy_request_count`), 바로 503 |
+| 지표 | 많음. 단 TTFT가 Hermes의 빈 첫 조각을 세서 틀림 | 요청 수·응답 코드·처리 중 요청 수·응답 시간 |
+| 실험 값 설정 | 설정 파일 (환경 변수 값을 숫자로 못 바꿈) | `.env` |
+
+nginx도 같은 일을 할 수 있지만, 오픈소스판은 Prometheus 지표를 내려면 별도 exporter가 필요합니다. Caddy는 지표가 내장돼 있고 설정이 짧습니다.
+
+## 지표 (Grafana "게이트웨이 (Caddy)" 행)
+
+| 지표 | 내용 |
+|---|---|
+| `caddy_http_request_duration_seconds_count{code}` | 응답 코드별 요청 수. `code="503"` = 동시 요청 제한으로 거절 |
+| `caddy_http_requests_in_flight` | 처리 중인 요청 수 |
+| `caddy_http_response_duration_seconds` | 첫 바이트까지 시간. **TTFT로 쓰지 않음** (Hermes가 빈 첫 조각을 바로 보내 거의 0초) |
+
+헬스체크 요청(`GET /health`)도 집계되므로 대시보드는 `method="POST"`만 봅니다.
+
+## 확인한 것 (가짜 Ollama 앞에 실제 Hermes와 Caddy를 띄워 측정)
+
+| 항목 | 결과 |
+|---|---|
+| 거치는 비용 | Hermes 직접 대비 요청당 0.01초 미만 (6건씩 2회 중앙값) |
+| 메모리 | 약 10MB |
+| 키 확인 | 키 없음 → 401, 맞는 키 → Hermes까지 전달 |
+| 스트리밍 | 첫 내용 조각이 Hermes 직접과 같은 시점에 도착 |
+| 세션 헤더 | `X-Hermes-Session-Id`가 그대로 Hermes까지 전달 |
+| 동시 요청 제한 | 상한 2에 4건 동시 → 2건 처리, 2건 0.02초 만에 503. 0이면 4건 모두 처리 |
 
 ## 단계별 구조
 
 | 단계 | 구성 |
 |---|---|
 | 지금 | k6 → **게이트웨이** → Hermes → Ollama |
-| 체감 측정 | 브라우저(Playwright) → 웹 서버(nginx: 화면 파일 + `/v1`을 게이트웨이로 전달) → **게이트웨이** → Hermes |
-| 실 서비스형 (선택) | 브라우저 → 웹 서버 → API 서버(로그인, 대화 기록, DB) → **게이트웨이** → Hermes |
+| 체감 측정 | 브라우저(Playwright) → **게이트웨이**(화면 파일 제공 + `/v1`을 Hermes로 전달) → Hermes |
+| 실 서비스형 (선택) | 브라우저 → **게이트웨이** → API 서버(로그인, 대화 기록, DB) → Hermes |
 
-어느 단계에서도 게이트웨이의 역할은 같습니다. 대화 기록 같은 서비스 기능이 필요해지면 게이트웨이에 넣지 않고 앞단에 API 서버를 따로 둡니다.
+어느 단계에서도 게이트웨이의 역할은 같습니다. 대화 기록 같은 서비스 기능이 필요해지면 게이트웨이에 넣지 않고 게이트웨이 뒤에 API 서버를 따로 둡니다.
 
 - 느려졌을 때 DB 때문인지 모델 대기 때문인지 구간이 나뉘어 보임
-- 동시 실행 제한과 캐시가 모델 호출에만 걸리고, 대화 목록 조회 같은 가벼운 요청은 막지 않음
+- 동시 요청 제한을 채팅 요청에만 걸고, 대화 목록 조회 같은 가벼운 요청은 막지 않을 수 있음
