@@ -36,6 +36,7 @@ services:
     entrypoint: ["sh", "-c", "tr -d '\\r' < /scripts/run.sh > /tmp/run.sh && exec sh /tmp/run.sh \"$$@\"", "run.sh"]
     volumes:
       - ./k6:/scripts:ro
+      - ../monitoring/grafana/dashboards:/dashboards:ro   # 테스트 후 대시보드 데이터 저장에 쓰는 패널 쿼리
       - ./results:/results                          # 결과 파일 (git 제외)
     environment:
       TARGET: ${LOADTEST_TARGET}                    # gateway | hermes | ollama (구간별 비용 비교용)

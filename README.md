@@ -258,7 +258,7 @@ GPU 없이 CPU만으로 돌아가는 `qwen3:4b` 2507 instruct(약 2.5GB)를 씁�
 
 ```bash
 docker compose run --rm smoke                                        # 먼저 요청 한 건 점검 (Ollama 직접 / Hermes / Gateway)
-docker compose run --rm k6 run /scripts/chat.js                    # Gateway 경유 (결과: loadtest/results/*.txt)
+docker compose run --rm k6 run /scripts/chat.js                    # Gateway 경유 (결과: loadtest/results/*.txt, 대시보드 데이터 *.json)
 docker compose run --rm -e TARGET=hermes k6 run /scripts/chat.js   # Hermes 직접 (게이트웨이 비용 비교)
 docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직접 (기준선)
 docker compose run --rm -e SCENARIO=k6-10vus playwright              # k6 부하 중 브라우저 체감 지연
