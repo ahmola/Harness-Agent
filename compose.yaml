@@ -96,34 +96,31 @@ services:
       - hermes_data:/opt/data                                         # 세션·상태 DB (SQLite). named volume이어야 Docker Desktop에서도 WAL 사용
       - ./llm/orchestration/hermes-config.yaml:/opt/data/config.yaml  # 모델·실행 예산·MCP 설정
 
-  # LLM 게이트웨이 (LiteLLM): 클라이언트의 진입점. 중계, 지표, 응답 캐시·동시 실행 제한 실험
-  #   설정: llm/gateway/config.yaml, TTFT 보완 콜백: llm/gateway/hermes_ttft.py
+  # API 게이트웨이 (Caddy): 클라이언트의 진입점. 키 확인·교체, 스트리밍 중계, 동시 요청 제한 실험, 지표
+  #   설정: llm/gateway/Caddyfile
   gateway:
-    image: ghcr.io/berriai/litellm:v1.108.35-lts      # 장기 지원(LTS) 버전 고정
+    image: caddy:2.11.9-alpine
     depends_on:
       hermes:
         condition: service_healthy
-    # 4000: API (GATEWAY_API_KEY 필요) / 4001: Prometheus 지표 전용 (인증 없음, 외부에 열지 않음)
-    command: ["--config", "/config/config.yaml", "--port", "4000", "--prometheus_metrics_port", "4001"]
     environment:
-      LITELLM_MASTER_KEY: ${GATEWAY_API_KEY}           # 클라이언트가 보내는 키. 없으면 LiteLLM이 시작을 거부함
-      HERMES_API_KEY: ${HERMES_API_KEY}
-      LITELLM_LOCAL_MODEL_COST_MAP: "True"             # 시작할 때 모델 가격표를 인터넷에서 받지 않음
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY}              # 클라이언트가 보내는 키
+      HERMES_API_KEY: ${HERMES_API_KEY}                # 게이트웨이가 Hermes에 보내는 키
+      GATEWAY_MAX_CONCURRENT: ${GATEWAY_MAX_CONCURRENT}  # [실험] 동시 요청 제한 (0 = 없음)
     volumes:
-      - ./llm/gateway:/config:ro                       # /app은 이미지의 실행 파일 위치라 덮으면 안 됨
-    ports: ["127.0.0.1:4000:4000"]
+      - ./llm/gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+    ports: ["127.0.0.1:8080:8080"]                     # 9180(지표)은 Prometheus만 접근 (외부에 열지 않음)
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness', timeout=3)"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
       interval: 10s
       timeout: 5s
       retries: 3
-      start_period: 60s
 
   # ─── 구현 예정 (코드 작성 후 주석 해제) ───
   # mcp-server:          # 도구: query_data (읽기 전용). 도구 호출이 섞인 실제 에이전트 부하 재현
   #   build: ./llm/mcp-server
   #
-  # web:                 # 채팅 화면 (데모용)
+  # web:                 # 채팅 화면 (데모용). 화면 파일은 게이트웨이(Caddy)가 함께 제공할 예정
   #   build: ./front-end
   #   ports: ["127.0.0.1:5173:80"]
   #   depends_on: [gateway]

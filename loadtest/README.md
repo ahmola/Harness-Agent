@@ -37,8 +37,9 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직�
 | `llm_requests` | 완료된 채팅 요청 수. 초당 값 = 처리량 |
 | `llm_completion_tokens` | 출력 토큰 수 (응답의 `usage`). 초당 값 = 시스템 전체 토큰 처리량 |
 | `llm_prompt_tokens` | 입력 토큰 수. Hermes 경유면 시스템 프롬프트가 더해져 커짐 |
-| `llm_ttfb` | 첫 바이트까지 시간. **`TARGET=ollama`일 때만** 기록 (Hermes는 빈 첫 청크를 즉시 보내 의미 없음). 게이트웨이 경유의 TTFT는 Grafana의 게이트웨이 행(`gateway_ttft_seconds`)에서 봄 |
+| `llm_ttfb` | 첫 바이트까지 시간. **`TARGET=ollama`일 때만** 기록 (Hermes는 빈 첫 청크를 즉시 보내 의미 없음). 부하 중 TTFT는 k6를 돌리는 동안 smoke를 함께 실행해 표본으로 봄 |
 | `llm_errors` | 실패 (HTTP 오류 + 스트림 안의 실패) |
+| `llm_rejected` | 게이트웨이의 동시 요청 제한으로 거절(503)된 요청. 실패와 처리 건수에서 빼고 따로 셈. 거절되면 5초 뒤 다시 보냄 |
 
 ## 결과 파일
 

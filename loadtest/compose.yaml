@@ -47,6 +47,7 @@ services:
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH}
       OLLAMA_KV_CACHE_TYPE: ${OLLAMA_KV_CACHE_TYPE}
       OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE}
+      GATEWAY_MAX_CONCURRENT: ${GATEWAY_MAX_CONCURRENT}
       # 결과를 Prometheus로 전송 → Grafana에서 확인
       K6_OUT: experimental-prometheus-rw
       K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write

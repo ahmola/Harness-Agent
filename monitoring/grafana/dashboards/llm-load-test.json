@@ -441,7 +441,7 @@
     },
     {
       "type": "row",
-      "title": "게이트웨이 (LiteLLM)",
+      "title": "게이트웨이 (Caddy)",
       "id": 17,
       "collapsed": false,
       "gridPos": {
@@ -454,7 +454,7 @@
     },
     {
       "type": "timeseries",
-      "title": "TTFT p50 / p95 (게이트웨이 수신 → 첫 내용 조각)",
+      "title": "게이트웨이 요청 (분당, 응답 코드별)",
       "id": 18,
       "datasource": {
         "type": "prometheus",
@@ -472,23 +472,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(gateway_ttft_seconds_bucket[1m])))",
-          "legendFormat": "p50",
+          "expr": "sum by (code) (rate(caddy_http_request_duration_seconds_count{server=\"srv0\",method=\"POST\"}[1m])) * 60",
+          "legendFormat": "{{code}}",
           "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(gateway_ttft_seconds_bucket[1m])))",
-          "legendFormat": "p95",
-          "refId": "B"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "s",
+          "unit": "short",
           "min": 0
         },
         "overrides": []
@@ -502,7 +493,7 @@
           "mode": "multi"
         }
       },
-      "description": "hermes_ttft.py가 잰 값. 대기열 대기 포함. 캐시 적중 응답도 포함됨"
+      "description": "503 = 동시 요청 제한(GATEWAY_MAX_CONCURRENT)으로 바로 거절된 요청"
     },
     {
       "type": "timeseries",
@@ -524,7 +515,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(litellm_in_flight_requests)",
+          "expr": "sum(caddy_http_requests_in_flight{server=\"srv0\"})",
           "legendFormat": "처리 중",
           "refId": "A"
         }
@@ -545,11 +536,11 @@
           "mode": "multi"
         }
       },
-      "description": "게이트웨이가 Hermes로 보내 놓고 응답을 기다리는 요청 수 (동시 실행 제한 실험에서 상한 확인)"
+      "description": "게이트웨이가 Hermes로 보내 놓고 응답을 기다리는 요청 수. 동시 요청 제한 실험에서 상한을 넘지 않는지 확인"
     },
     {
       "type": "timeseries",
-      "title": "응답 캐시 적중 / 실패 요청 (분당)",
+      "title": "거절률",
       "id": 20,
       "datasource": {
         "type": "prometheus",
@@ -567,23 +558,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(litellm_cache_hits_metric_total[1m])) * 60",
-          "legendFormat": "캐시 적중",
+          "expr": "sum(rate(caddy_http_request_duration_seconds_count{server=\"srv0\",method=\"POST\",code=\"503\"}[1m])) / sum(rate(caddy_http_request_duration_seconds_count{server=\"srv0\",method=\"POST\"}[1m]))",
+          "legendFormat": "거절률",
           "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(rate(litellm_proxy_failed_requests_metric_total[1m])) * 60",
-          "legendFormat": "실패·거절",
-          "refId": "B"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "percentunit",
           "min": 0
         },
         "overrides": []
@@ -597,7 +579,7 @@
           "mode": "multi"
         }
       },
-      "description": "캐시는 config.yaml에서 켰을 때만 기록. 실패에는 동시 실행 제한으로 거절된 429 포함"
+      "description": "게이트웨이로 들어온 요청 중 503으로 거절된 비율"
     },
     {
       "type": "row",

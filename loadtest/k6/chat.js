@@ -21,8 +21,8 @@ const RUN_ID = Date.now();                               // 실행마다 달라�
 
 const ENDPOINTS = {
   gateway: {                                             // 기본: 게이트웨이 → Hermes → Ollama (실제 서비스 경로)
-    url: 'http://gateway:4000/v1/chat/completions',
-    model: 'harness-chat',
+    url: 'http://gateway:8080/v1/chat/completions',
+    model: 'hermes-agent',
     headers: { Authorization: `Bearer ${__ENV.GATEWAY_API_KEY}` },
   },
   hermes: {
@@ -40,6 +40,7 @@ const ENDPOINTS = {
 // 채팅 요청만 집계 (시작 전 인증 확인 요청은 제외)
 const llmRequests = new Counter('llm_requests');                 // 완료된 채팅 요청 수
 const llmErrors = new Counter('llm_errors');                     // 실패 (HTTP 오류 + 스트림 안의 실패)
+const llmRejected = new Counter('llm_rejected');                 // 게이트웨이의 동시 요청 제한으로 거절(503)된 요청 (실패와 따로 셈)
 const llmDuration = new Trend('llm_duration', true);             // 요청 → 응답 완료 (대기열 대기 포함)
 const llmTtfb = new Trend('llm_ttfb', true);                     // 첫 바이트. Ollama 직접일 때만 기록 (≈ 대기 + TTFT)
 const promptTokens = new Counter('llm_prompt_tokens');           // 입력 토큰 (응답의 usage)
@@ -90,6 +91,10 @@ export function setup() {
   const ep = ENDPOINTS[TARGET];
   const modelsUrl = ep.url.replace('/chat/completions', '/models');
   const res = http.get(modelsUrl, { headers: ep.headers, tags: { name: 'preflight' } });
+  if (res.status === 401 && TARGET === 'gateway') {
+    exec.test.abort('gateway 인증 실패(401). .env의 GATEWAY_API_KEY와 게이트웨이 컨테이너의 키가 다름 ' +
+      '→ docker compose up -d --force-recreate gateway');
+  }
   if (res.status === 401) {
     exec.test.abort(
       `${TARGET} 인증 실패(401). Hermes는 데이터 폴더의 .env(/opt/data/.env)에 있는 API_SERVER_KEY를 ` +
@@ -113,7 +118,7 @@ function lastUsage(body) {
 
 // 요청마다 새 대화 (Hermes만 해당). 예: k6-1798469487123-3-12
 function sessionHeader() {
-  if (TARGET === 'ollama') return {};                    // 게이트웨이는 x- 헤더를 Hermes로 그대로 전달
+  if (TARGET === 'ollama') return {};                    // 게이트웨이는 헤더를 Hermes로 그대로 전달
   return { 'X-Hermes-Session-Id': `k6-${RUN_ID}-${exec.vu.idInTest}-${exec.vu.iterationInScenario}` };
 }
 
@@ -135,12 +140,19 @@ export default function () {
     timeout: '600s',                                      // 대기열이 길어도 끊기지 않도록 (사용자 10명 × 건당 수십 초)
     tags: { name: 'chat' },
   });
+
+  // 동시 요청 제한(GATEWAY_MAX_CONCURRENT)으로 거절된 요청은 의도한 동작이라 실패로 세지 않음
+  //   처리 건수에서도 빼고, 게이트웨이가 알려준 시간(Retry-After 5초)만큼 쉬었다가 다시 보냄
+  if (TARGET === 'gateway' && res.status === 503) {
+    llmRejected.add(1);
+    sleep(5);
+    return;
+  }
   llmRequests.add(1);
 
   const ok = check(res, {
     'status 200': (r) => r.status === 200,
-    // Hermes 직접: 마지막 조각의 finish_reason "error" / 게이트웨이 경유: LiteLLM이 이를 {"error": ...} 이벤트로 바꿔 보냄
-    'no stream error': (r) => !/"finish_reason":\s*"error"|^data:\s*\{"error"/m.test(r.body || ''),
+    'no stream error': (r) => !/"finish_reason":\s*"error"/.test(r.body || ''),
   });
   if (!ok) {
     llmErrors.add(1);

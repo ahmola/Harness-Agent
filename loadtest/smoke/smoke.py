@@ -17,7 +17,7 @@ TIMEOUT = float(os.environ.get("TIMEOUT", "600"))
 TARGETS = {
     "ollama": ("http://ollama:11434/v1/chat/completions", MODEL, {}),
     "hermes": ("http://hermes:8642/v1/chat/completions", "hermes-agent", {"Authorization": f"Bearer {KEY}"}),
-    "gateway": ("http://gateway:4000/v1/chat/completions", "harness-chat", {"Authorization": f"Bearer {GATEWAY_KEY}"}),
+    "gateway": ("http://gateway:8080/v1/chat/completions", "hermes-agent", {"Authorization": f"Bearer {GATEWAY_KEY}"}),
 }
 
 
@@ -43,7 +43,7 @@ def run(name):
                        "stream_options": {"include_usage": True},
                        "messages": [{"role": "user", "content": PROMPT}]}).encode()
     hdrs = {"Content-Type": "application/json", **headers}
-    if name in ("hermes", "gateway"):     # 게이트웨이는 x- 헤더를 Hermes로 그대로 전달
+    if name in ("hermes", "gateway"):     # 게이트웨이는 헤더를 Hermes로 그대로 전달
         # Hermes는 같은 질문을 같은 세션으로 묶음 → 매번 새 대화로 보내야
         # 이전 실행의 대화가 쌓이거나 잠긴 세션(unknown_execution)에 걸리지 않음
         hdrs["X-Hermes-Session-Id"] = f"smoke-{uuid.uuid4().hex[:16]}"
@@ -60,9 +60,6 @@ def run(name):
                 if not line.startswith("data:") or line == "data: [DONE]":
                     continue
                 d = json.loads(line[5:])
-                if "error" in d:                # 게이트웨이 경유: LiteLLM이 스트림 안의 실패를 error 이벤트로 바꿔 보냄
-                    error = f"스트림 안에서 실패 — HTTP는 200: {str(d['error'].get('message', d['error']))[:200]}"
-                    continue
                 usage = d.get("usage") or usage
                 for c in d.get("choices", []):
                     if c.get("finish_reason") == "error":

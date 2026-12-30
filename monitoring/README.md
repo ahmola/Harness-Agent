@@ -27,7 +27,7 @@ k6보다 먼저 띄워야 결과가 Grafana에 남습니다. 꺼져 있으면 k6
 |---|---|
 | k6 | 요청 수, 오류 수, 응답 시간, 입력·출력 토큰 |
 | Playwright | 체감 TTFT, 체감 완료 시간 |
-| gateway | LiteLLM 지표 포트(4001): TTFT(`gateway_ttft_seconds`), 처리 중 요청 수, 캐시 적중, 실패 |
+| gateway | Caddy 지표 포트(9180): 응답 코드별 요청 수(503 = 동시 요청 제한으로 거절), 처리 중 요청 수 |
 | cAdvisor | Ollama·Hermes 컨테이너 CPU·메모리 |
 | DCGM exporter | GPU 사용률·메모리 (선택) |
 
@@ -41,7 +41,7 @@ k6보다 먼저 띄워야 결과가 Grafana에 남습니다. 꺼져 있으면 k6
 |---|---|---|
 | 핵심 지표 | 동시 사용자, 처리량(건/분), 오류율, 평균·p95 응답 시간, 요청당 토큰(입력·출력) | k6 |
 | 추이 | 응답 시간 평균/p95, 출력 토큰 처리량 (`target`별: gateway / hermes / ollama) | k6 |
-| 게이트웨이 (LiteLLM) | TTFT p50/p95(첫 내용 조각 기준), 처리 중 요청 수, 캐시 적중·실패(분당) | 게이트웨이 |
+| 게이트웨이 (Caddy) | 응답 코드별 요청 수(분당), 처리 중 요청 수, 거절률 | 게이트웨이 |
 | 자원 사용 | Ollama·Hermes·Gateway 컨테이너 CPU·메모리 | cAdvisor |
 | 사용자 체감 지연 (접혀 있음) | 체감 TTFT, 체감 완료 시간 | Playwright (실행했을 때만) |
 

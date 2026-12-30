@@ -21,8 +21,8 @@ flowchart LR
     K[k6<br/>서버 부하]
     W[Playwright<br/>브라우저 체감 지연]
     subgraph SV[테스트 대상: LLM 서비스]
-        F[Web GUI<br/>nginx]
-        A[LLM Gateway<br/>LiteLLM]
+        F[Web GUI]
+        A[API Gateway<br/>Caddy]
         H[Hermes Agent<br/>Orchestration]
         M[MCP Server]
         O[Ollama<br/>Runtime]
@@ -50,8 +50,8 @@ flowchart LR
 |---|---|---|
 | **부하 생성** | k6 | 동시 사용자를 단계적으로 늘리며 스트리밍 요청 |
 | **체감 측정** | Playwright | 실제 브라우저로 채팅 화면 사용. 부하는 만들지 않고 소수로 체감 속도만 측정 |
-| **테스트 대상** | Web GUI (nginx) | 채팅 화면. 전송·첫 글자 표시·완료 시점을 Performance mark로 기록. 화면 파일 제공과 `/v1` 요청을 게이트웨이로 전달 (구현 예정) |
-| | LLM Gateway (LiteLLM) | 클라이언트의 진입점이자 모델 호출 앞단의 공통 처리. 중계, 지표(TTFT 포함), 개선 실험(응답 캐시, 동시 실행 제한). 서비스 로직은 두지 않음 |
+| **테스트 대상** | Web GUI | 채팅 화면. 전송·첫 글자 표시·완료 시점을 Performance mark로 기록 (구현 예정, 화면 파일은 게이트웨이가 제공) |
+| | API Gateway (Caddy) | 클라이언트의 진입점. 키 확인·교체(Hermes 키는 게이트웨이에만 둠), 스트리밍 중계, 동시 요청 제한 실험, 요청 지표. 서비스 로직은 두지 않음 |
 | | Hermes Agent | 에이전트 루프, 도구 호출. OpenAI 호환 API |
 | | MCP Server | 도구 호출이 섞인 실제 에이전트 부하 재현 |
 | | Ollama | 로컬 모델 서빙 (`qwen3:4b` 2507 instruct, GPU 없이 CPU로 동작) |
@@ -64,7 +64,7 @@ flowchart LR
 |---|---|---|
 | 질문 | 부하를 걸면 시스템이 **얼마나** 느려지나 | 그 요청은 **왜** 느렸나 |
 | 데이터 | 많은 요청을 합친 숫자와 추이 | 요청 하나의 단계와 내용 |
-| 볼 수 있는 범위 | Hermes 밖 (k6가 본 응답, 게이트웨이가 잰 TTFT, 컨테이너 자원) | Hermes 안 (Hermes 자체 처리, LLM 호출, 실제 프롬프트) |
+| 볼 수 있는 범위 | Hermes 밖 (k6가 본 응답, 게이트웨이 요청·거절 수, 컨테이너 자원) | Hermes 안 (Hermes 자체 처리, LLM 호출, 실제 프롬프트) |
 
 일반 백엔드의 Prometheus와 분산 추적(Jaeger 등)의 관계와 같습니다. 요청마다 내용을 남기면 지표 저장소가 감당할 수 없어서 따로 둡니다.
 
@@ -72,11 +72,12 @@ flowchart LR
 
 | 지표 | 의미 | 출처 |
 |---|---|---|
-| TTFT | 첫 토큰까지 시간. 사용자가 체감하는 응답 시작 속도 | Gateway |
-| 응답 시간 p50 / p95 | 전체 응답 시간 분포 | k6, Gateway |
+| TTFT | 첫 토큰까지 시간. 사용자가 체감하는 응답 시작 속도 | smoke (요청 1건), Playwright |
+| 응답 시간 p50 / p95 | 전체 응답 시간 분포 | k6 |
 | 초당 토큰 수 | 생성 속도 | k6 |
 | 처리량 | 초당 완료 요청 수 | k6 |
 | 실패율 | 대기열 초과, 스트림 내 실패 포함 | k6 |
+| 거절률 | 동시 요청 제한으로 503을 받은 비율 | Gateway |
 | **체감 TTFT** | 전송 → 첫 글자가 **화면에 보일 때까지** | Playwright |
 | **체감 완료 시간** | 전송 → 답변이 모두 그려질 때까지 | Playwright |
 | 자원 사용 | CPU, 메모리, GPU 사용률 | cAdvisor, DCGM exporter |
@@ -97,15 +98,14 @@ flowchart LR
 |---|---|---|
 | 구간별 비용 | 대상: Ollama 직접 / Hermes 경유 / 게이트웨이 경유 (`LOADTEST_TARGET`) | 오케스트레이션·게이트웨이 계층이 각각 더하는 지연 |
 | 동시 처리 수 | `OLLAMA_NUM_PARALLEL` | TTFT와 처리량의 트레이드오프 (KV 캐시가 슬롯 수만큼 늘어 메모리도 함께 확인) |
-| 응답 캐시 | 게이트웨이 `cache` (`llm/gateway/config.yaml`) | 반복 질문을 모델 없이 처리했을 때 응답 시간과 전체 처리량 변화 |
-| 동시 실행 제한 | 게이트웨이 `max_parallel_requests` (`llm/gateway/config.yaml`) | 넘치는 요청을 바로 거절(429)했을 때 받은 요청의 TTFT p95가 안정되는지, 거절률은 얼마인지 |
+| 동시 요청 제한 | `GATEWAY_MAX_CONCURRENT` | 넘치는 요청을 기다리게 하지 않고 바로 거절(503)했을 때 받은 요청의 응답 시간이 안정되는지, 거절률은 얼마인지 |
 | 콜드 스타트 | `OLLAMA_KEEP_ALIVE` | 모델 재적재로 생기는 첫 요청 지연 |
 | 컨텍스트 길이 | `OLLAMA_CONTEXT_LENGTH` | 메모리 사용과 속도 변화 |
 | KV 캐시 정밀도 | `OLLAMA_KV_CACHE_TYPE` (f16 / q8_0 / q4_0) | 메모리 절감과 속도·품질 변화 |
 | 요청 크기 | Hermes 도구 정의 유무 (`platform_toolsets.api_server`) | 입력 토큰 수가 첫 응답 시간에 주는 영향 (44KB vs 2.8KB) |
 | 부하 중 체감 지연 | k6 부하를 거는 동안 Playwright로 화면 사용 | 서버 지표와 사용자 체감의 차이 (네트워크·렌더링 지연) |
 
-실험 변수는 `.env`에서 바꿔가며 측정합니다. 게이트웨이 실험(응답 캐시, 동시 실행 제한)만 `llm/gateway/config.yaml`에서 바꿉니다(LiteLLM이 환경 변수 값을 숫자·참거짓으로 바꾸지 못함).
+실험 변수는 모두 `.env`에서 바꿔가며 측정합니다.
 
 ## 결과
 
@@ -121,7 +121,7 @@ flowchart LR
 스트리밍 응답은 시작할 때 이미 200을 보내기 때문에, Hermes는 모델 호출 실패를 마지막 청크의 `finish_reason: "error"`로만 알립니다. 처음에는 상태 코드만 검사해서, 모델이 없어 전부 실패한 테스트가 실패율 0%로 집계됐습니다. k6 스크립트에 본문 검사를 추가하고, 합격 기준을 상태 코드가 아닌 검사 성공률로 바꿨습니다.
 
 **첫 바이트 시간이 첫 토큰 시간과 다름**
-Hermes는 LLM이 답을 시작하기 전에 빈 첫 청크를 바로 보냅니다. k6는 응답을 끝까지 받은 뒤 처리해서 청크별 도착 시간을 알 수 없으므로, k6에서는 첫 바이트 시간(TTFB)만 기록하고 정확한 TTFT는 게이트웨이에서 첫 내용 청크 기준으로 측정합니다(아래 LiteLLM 항목 참고).
+Hermes는 LLM이 답을 시작하기 전에 빈 첫 청크를 바로 보냅니다. k6는 응답을 끝까지 받은 뒤 처리해서 청크별 도착 시간을 알 수 없으므로, k6에서는 첫 바이트 시간(TTFB)만 기록하고 정확한 TTFT는 첫 내용 청크 기준으로 smoke(요청 1건)와 Playwright(화면)에서 측정합니다. 게이트웨이(Caddy)의 응답 시간 지표도 첫 바이트 기준이라 같은 이유로 TTFT로 쓰지 않습니다. 그래서 부하 중의 서버 측 TTFT 분포는 아직 재지 못하고, k6를 돌리는 동안 smoke를 함께 실행해 표본으로 봅니다.
 
 **API 키가 짧으면 Hermes API 서버가 조용히 뜨지 않음**
 `API_SERVER_KEY`가 16자 미만이면 컨테이너는 정상으로 보이지만 API 서버가 시작되지 않습니다. 로그 경고로 원인을 확인하고 `.env.example`에 조건을 명시했습니다.
@@ -190,14 +190,8 @@ k6는 `max_tokens: 256`을 보냈는데 411·425토큰짜리 응답이 나왔습
 **입력 토큰이 1~34로 기록됨 (프롬프트 캐시)**
 시스템 프롬프트가 약 3,000자인데 입력 토큰이 1~34로 기록됐습니다. Ollama는 직전 요청과 앞부분이 같으면 그 부분의 KV 캐시를 재사용하고, 새로 계산한 토큰 수만 보고합니다. 첫 요청만 731토큰이었습니다. 그래서 이 값은 "모델이 읽은 입력 크기"가 아니라 "새로 계산한 입력 크기"이고, 시스템 프롬프트를 줄여도 지금은 효과가 작습니다. 또 당시 k6 질문은 3개뿐이고 모든 사용자가 같은 순서로 보내서, 질문까지 통째로 캐시된 요청(1토큰)이 많았습니다. 실제 서비스보다 캐시가 잘 맞는 조건이라, 질문을 고유 질문 50개 + 확인용 반복 질문 3개로 바꾸고 테스트 전체 순번으로 고르게 했습니다(`loadtest/k6/prompts.json`).
 
-**게이트웨이를 직접 만들지 않고 LiteLLM을 씀**
-게이트웨이가 할 일(중계, 지표, 응답 캐시, 동시 실행 제한)은 어떤 서비스 앞에 둬도 같은 공통 처리라, 직접 구현하지 않고 널리 쓰이는 오픈소스 LLM 게이트웨이(LiteLLM)를 넣었습니다. 프로젝트의 초점은 게이트웨이 구현이 아니라 측정과 개선이기 때문입니다. 대신 이 환경에서 제대로 재는지는 가짜 Ollama 앞에 실제 Hermes와 LiteLLM을 띄워 직접 확인했고, 아래 두 문제를 찾아 보완했습니다. 게이트웨이를 거치는 비용은 요청당 약 0.01초로 측정 오차 수준이었고, 메모리는 0.6~0.8GB를 씁니다.
-
-**LiteLLM의 TTFT 지표가 0.1초대로 기록됨**
-첫 내용이 3.5초 뒤에 나온 요청인데 LiteLLM 기본 지표(`litellm_llm_api_time_to_first_token_metric`)는 0.07초를 기록했습니다. LiteLLM은 처음 도착한 조각을 첫 토큰으로 세는데, Hermes는 내용 없는 빈 조각을 바로 보내기 때문입니다(k6의 TTFB가 의미 없던 것과 같은 원인). 게이트웨이 전체를 만들지 않고, 내용이 있는 첫 조각까지 시간을 재는 콜백(`llm/gateway/hermes_ttft.py`, 지표 `gateway_ttft_seconds`)만 추가했습니다. Hermes는 실패할 때도 오류 안내문을 내용으로 보내므로, 끝까지 정상으로 받은 응답만 기록합니다.
-
-**동시 실행 제한에 걸린 요청이 거절되기까지 약 5초 걸림**
-상한을 넘은 요청은 바로 429로 거절돼야 하는데 4~5초 뒤에 거절됐습니다. LiteLLM이 거절된 요청을 기본으로 재시도하고 있었기 때문입니다. 재시도를 끄자(`num_retries: 0`) 0.04초에 거절됐습니다. 모델 호출 실패는 Hermes가 이미 재시도하므로 게이트웨이에서 또 재시도할 필요도 없습니다. 같은 확인에서 LiteLLM의 전역 상한 설정(`global_max_parallel_requests`)은 이 버전에서 동작하지 않아, 모델별 상한(`max_parallel_requests`)을 씁니다.
+**LLM 게이트웨이를 붙였다가 API 게이트웨이로 바꿈**
+처음에는 Hermes 앞에 오픈소스 LLM 게이트웨이(LiteLLM)를 붙였습니다. 띄워서 확인해 보니 LiteLLM의 TTFT 지표가 Hermes의 빈 첫 조각을 첫 토큰으로 세서 3.5초짜리 요청을 0.07초로 기록했고, 동시 실행 제한에 걸린 요청도 LiteLLM 자체 재시도 때문에 4~5초 뒤에야 거절됐습니다. 둘 다 보완할 수는 있었지만, 이 문제들을 계기로 위치와 역할을 다시 따져 봤습니다. LLM 게이트웨이는 원래 에이전트 **뒤**, 모델 앞에서 모델 교체·모델 호출 관리를 맡는 계층입니다. 그런데 모델 호출 분석은 Langfuse가, 모델 교체와 장애 시 전환은 Hermes가 이미 하고 있었습니다. 결국 이 자리에 필요한 일은 키 확인, 스트리밍 중계, 동시 요청 제한, 지표라는 **API 게이트웨이**의 역할이었습니다. 그래서 LiteLLM을 빼고 Caddy로 바꿨습니다. Caddy는 설정 몇 줄로 위 기능을 모두 제공하고(Prometheus 지표 내장, 추가 플러그인 없음), 메모리는 약 10MB로 LiteLLM(0.6~0.8GB)보다 훨씬 적습니다. 거치는 비용은 요청당 0.01초 미만이었습니다.
 
 **`.env`를 바꿔도 실행 중인 컨테이너에는 반영되지 않음**
 API 키를 바꾼 뒤 k6 요청이 모두 401로 거절됐습니다. k6는 매번 새로 만들어져 새 키를 읽지만, Hermes는 처음 만들어질 때의 키를 그대로 갖고 있었습니다. `docker compose up -d --force-recreate hermes`로 컨테이너를 다시 만들어 해결했습니다.
@@ -240,21 +234,21 @@ docker compose --profile monitoring up -d  # LLM 서비스 + 모니터링. 첫 �
 |---|---|---|
 | Ollama: 모델 2.5GB + 64k KV 캐시(`q4_0`) 2.4GB × 동시 처리 수 + 작업 공간 0.5GB | 약 5.4GB | 약 7.8GB |
 | Hermes | 약 0.5GB | 약 0.5GB |
-| Gateway (LiteLLM) | 약 0.6~0.8GB | 약 0.6~0.8GB |
+| Gateway (Caddy) | 약 0.01GB | 약 0.01GB |
 | 모니터링 4개 | 약 0.5GB | 약 0.5GB |
 | Langfuse 6개 (ClickHouse 상한 1.5GB) | 약 2.5GB | 약 2.5GB |
-| **LLM 서비스 + 모니터링 (본 측정)** | **약 7.2GB** | **약 9.6GB** |
-| **LLM 서비스 + Langfuse (원인 분석)** | **약 9.2GB** | **약 11.6GB** |
+| **LLM 서비스 + 모니터링 (본 측정)** | **약 6.4GB** | **약 8.8GB** |
+| **LLM 서비스 + Langfuse (원인 분석)** | **약 8.4GB** | **약 10.8GB** |
 
 | Docker 메모리 | 권장 설정 |
 |---|---|
 | 8GB | 기본값(동시 처리 1) 그대로, 모니터링과 Langfuse를 번갈아 사용 (Langfuse는 약한 부하만) |
 | 10GB | 동시 처리 1로 본 측정 권장(CPU에서는 2로 올려도 처리량이 거의 같음), Langfuse는 모니터링 대신 사용 |
-| 12GB 이상 | 동시 처리 2에 모니터링 가능. Langfuse까지 함께 쓰려면 14GB 이상 |
+| 12GB 이상 | 동시 처리 2에 모니터링 또는 Langfuse. 셋을 함께 쓰려면 14GB 이상 |
 
 `docker compose down`만 하면 LLM 서비스만 내려가고 모니터링·Langfuse는 남습니다. `docker compose --profile langfuse down`은 Langfuse와 함께 LLM 서비스까지 내리므로, 하나만 끌 때는 위처럼 서비스 이름으로 `stop`합니다.
 
-시작 순서는 healthcheck로 보장됩니다: Ollama(서버 실행, 모델 다운로드, `harness-chat` 등록) → Hermes(API 응답) → Gateway(LiteLLM) → 부하 테스트 도구. 첫 실행의 `up -d`는 다운로드가 끝날 때까지 기다리며, 진행 상황은 `docker compose logs -f ollama`로 확인합니다.
+시작 순서는 healthcheck로 보장됩니다: Ollama(서버 실행, 모델 다운로드, `harness-chat` 등록) → Hermes(API 응답) → Gateway(Caddy) → 부하 테스트 도구. 첫 실행의 `up -d`는 다운로드가 끝날 때까지 기다리며, 진행 상황은 `docker compose logs -f ollama`로 확인합니다.
 
 모델은 `llm/serving/Modelfile`에서 정의합니다. 원본 모델(`FROM`)에 폭주 방지용 응답 길이 상한을 넣은 서비스용 모델 `harness-chat`을 Hermes와 부하 도구가 함께 씁니다. Ollama 컨테이너가 시작할 때 `llm/serving/start.sh`가 이 파일로 `harness-chat`을 등록합니다. 모델을 바꾸려면 이 파일의 `FROM`만 바꾸고 `docker compose restart ollama`를 실행합니다.
 
@@ -275,7 +269,7 @@ docker compose run --rm -e SCENARIO=k6-10vus playwright              # k6 부하
 | Grafana | http://localhost:3001 (대시보드: "LLM 서비스 부하 테스트") |
 | Prometheus | http://localhost:9090 |
 | Pushgateway | http://localhost:9091 |
-| Gateway API | http://localhost:4000/v1 (키: `.env`의 `GATEWAY_API_KEY`, 모델: `harness-chat`) |
+| Gateway API | http://localhost:8080/v1 (키: `.env`의 `GATEWAY_API_KEY`) |
 | Hermes API | http://localhost:8642/v1 |
 | Ollama | http://localhost:11434 |
 
@@ -288,7 +282,7 @@ Langfuse (원인 분석할 때만, 처음 한 번 플러그인 설치 필요): [
 ├─ llm/
 │  ├─ serving/                    # Ollama 서비스용 모델 정의 (Modelfile)와 시작 스크립트
 │  ├─ orchestration/              # Hermes 설정 (모델, 실행 예산)
-│  ├─ gateway/                    # LLM 게이트웨이 (LiteLLM 설정, TTFT 보완 콜백)
+│  ├─ gateway/                    # API 게이트웨이 (Caddyfile)
 │  ├─ mcp-server/                 # MCP 도구 (구현 예정)
 │  └─ observability/              # Langfuse (원인 분석할 때만, 별도 compose)
 ├─ monitoring/                    # Prometheus, Grafana, cAdvisor, Pushgateway (별도 compose)
