@@ -30,8 +30,6 @@ export function chatParams({ session, user, userType, timeout }) {
 
 export const postChat = (body, params) => http.post(ENDPOINT.url, body, params);
 export const postChatAsync = (body, params) => http.asyncRequest('POST', ENDPOINT.url, body, params);
-export const postChatBatch = (requests) =>
-  http.batch(requests.map(({ body, params }) => ['POST', ENDPOINT.url, body, params]));
 
 // 대상에 연결·인증이 되는지 확인. 실패하면 이유를 담아 반환
 export function preflight() {

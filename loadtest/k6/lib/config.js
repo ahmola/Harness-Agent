@@ -10,8 +10,9 @@ export const BASELINE_SECONDS = Number(env('LOADTEST_BASELINE_SECONDS', 0));  //
 
 export const USERS = Number(env('LOADTEST_USERS', 2));                 // control·resubmit·hog의 일반 사용자 수
 export const DURATION = env('LOADTEST_DURATION', '5m');                // control·resubmit·hog의 실행 시간
-export const HOG_PARALLEL = Number(env('LOADTEST_HOG_PARALLEL', 4));   // hog 사용자가 동시에 보내는 요청 수
+export const HOG_PARALLEL = Number(env('LOADTEST_HOG_PARALLEL', 4));   // hog 사용자 1명이 연 탭 수 (= 동시에 보내는 요청 수)
 export const RESUBMIT_DELAY = Number(env('LOADTEST_RESUBMIT_DELAY', 3)); // 첫 요청 후 다시 보낼 때까지(초)
+export const NORMAL_START_DELAY = RESUBMIT_DELAY + 2;       // resubmit·hog에서 일반 사용자가 늦게 들어오는 시간(초). 다시 보낸 요청까지 자리를 잡은 뒤
 
 export const RUN_ID = Date.now();                          // 실행마다 달라서 이전 테스트의 세션과 겹치지 않음
 

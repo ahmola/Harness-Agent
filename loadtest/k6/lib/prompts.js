@@ -1,6 +1,5 @@
 // 질문 목록: prompts.json (모두 30자, 같은 형식)
 import exec from 'k6/execution';
-import { HOG_PARALLEL } from './config.js';
 
 const FILE = JSON.parse(open('../prompts.json'));
 
@@ -23,10 +22,9 @@ const PROMPTS = (() => {
 
 // 시나리오 전체 순번으로 고름 → 사용자마다 다른 질문을 받음
 //   (사용자별 반복 횟수(__ITER)로 고르면 모든 사용자가 같은 순서로 같은 질문을 보내 서로 겹침)
-//   resubmit·hog 사용자는 목록 중간부터 골라 일반 사용자와 겹치지 않게 함. hog는 한 번에 여러 개를 씀
-export function nextPrompt(k = 0) {
+//   resubmit·hog 사용자는 목록 중간부터 골라 일반 사용자와 겹치지 않게 함
+export function nextPrompt() {
   const name = exec.scenario.name;
   const offset = name === 'resubmit' || name === 'hog' ? Math.floor(PROMPTS.length / 2) : 0;
-  const stride = name === 'hog' ? HOG_PARALLEL : 1;
-  return PROMPTS[(offset + exec.scenario.iterationInTest * stride + k) % PROMPTS.length];
+  return PROMPTS[(offset + exec.scenario.iterationInTest) % PROMPTS.length];
 }

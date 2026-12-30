@@ -6,7 +6,8 @@
 //   SCENARIO=basic    : 사용자를 1명 → 5명 → 10명으로 늘림. 대기열이 생기는 지점과 처리량 한계
 //   SCENARIO=control  : 일반 사용자만. resubmit·hog와 비교할 기준 (대조군)
 //   SCENARIO=resubmit : 일반 사용자 + 답변을 기다리던 중 같은 세션으로 다시 보내는 사용자 (중복 클릭, 새로고침)
-//   SCENARIO=hog      : 일반 사용자 + 서로 다른 대화 여러 개를 동시에 보내는 사용자 (여러 탭, 스크립트)
+//   SCENARIO=hog      : 일반 사용자 + 탭 여러 개를 열어 서로 다른 대화를 동시에 보내는 사용자 1명 (여러 탭, 스크립트)
+//   resubmit·hog는 문제 사용자가 먼저 자리를 차지한 상태에서 일반 사용자가 들어옴 (먼저 온 쪽이 유리한 최악의 경우를 매번 똑같이 재현)
 //
 // 타임아웃은 하드웨어가 바뀌어도 같은 의미가 되도록 상대값
 //   타임아웃 = 기준 응답 시간(대기열 없을 때 요청 1건) × LOADTEST_TIMEOUT_FACTOR
@@ -19,9 +20,9 @@ import exec from 'k6/execution';
 import { sleep } from 'k6';
 import { setTimeout } from 'k6/timers';
 import {
-  SCENARIO, TARGET, TIMEOUT_FACTOR, BASELINE_SECONDS, USERS, DURATION, HOG_PARALLEL, RESUBMIT_DELAY, RUN_ID,
+  SCENARIO, TARGET, TIMEOUT_FACTOR, BASELINE_SECONDS, USERS, DURATION, HOG_PARALLEL, RESUBMIT_DELAY, NORMAL_START_DELAY, RUN_ID,
 } from './lib/config.js';
-import { chatBody, chatParams, newSession, postChat, postChatAsync, postChatBatch, preflight } from './lib/client.js';
+import { chatBody, chatParams, newSession, postChat, postChatAsync, preflight } from './lib/client.js';
 import { BASELINE_PROMPTS, nextPrompt } from './lib/prompts.js';
 import { Outcome, isStreamError, record, perUserTypeSummary } from './lib/metrics.js';
 
@@ -32,6 +33,13 @@ import { Outcome, isStreamError, record, perUserTypeSummary } from './lib/metric
 const WAIT_FOR_QUEUE = { gracefulStop: '10m' };
 
 const steady = (fn, vus) => ({ executor: 'constant-vus', vus, duration: DURATION, exec: fn, ...WAIT_FOR_QUEUE });
+
+// 문제 사용자가 먼저 시작하고, 일반 사용자는 조금 뒤에 들어옴
+//   같이 시작하면 누가 먼저 자리를 잡는지가 실행마다 달라져, 피해가 드러나는지도 운에 맡겨짐
+const normalAfter = (problemUser) => ({
+  ...problemUser,
+  normal: { ...steady('normalUser', USERS), startTime: `${NORMAL_START_DELAY}s` },
+});
 
 const SCENARIOS = {
   basic: {
@@ -58,11 +66,11 @@ const SCENARIOS = {
   },
   resubmit: {
     userTypes: ['normal', 'resubmit', 'resubmit_dup'],
-    executors: { normal: steady('normalUser', USERS), resubmit: steady('resubmitUser', 1) },
+    executors: normalAfter({ resubmit: steady('resubmitUser', 1) }),
   },
   hog: {
     userTypes: ['normal', 'hog'],
-    executors: { normal: steady('normalUser', USERS), hog: steady('hogUser', 1) },
+    executors: normalAfter({ hog: steady('hogTab', HOG_PARALLEL) }),
   },
 };
 
@@ -126,8 +134,9 @@ function useFixedBaseline() {
 
 // ── 사용자 ──────────────────────────────────────────────────
 
-// 거절되면 게이트웨이가 알려준 시간(Retry-After 5초)만큼 쉬고, 아니면 1초 쉬고 다음 질문
-const pause = (outcomes) => sleep(outcomes.includes(Outcome.REJECTED) ? 5 : 1);
+// 거절되면 게이트웨이가 알려준 시간(Retry-After 5초) 안팎으로 쉬고, 아니면 1초 쉬고 다음 질문
+//   4~6초로 흩뜨림: 모두 정확히 5초마다 다시 보내면 요청이 같은 순간에 몰리고, 늘 같은 사용자가 자리를 잡음
+const pause = (outcomes) => sleep(outcomes.includes(Outcome.REJECTED) ? 4 + Math.random() * 2 : 1);
 const userId = (prefix = 'user') => `${prefix}-${exec.vu.idInTest}`;
 
 // 일반 사용자: 새 대화에서 질문 1개를 보내고 답을 기다림
@@ -138,23 +147,26 @@ export function normalUser({ timeout }) {
 
 // 다시 보내는 사용자: 답변을 기다리던 중 같은 세션으로 같은 질문을 한 번 더 보냄
 //   Hermes는 같은 세션의 요청을 차례로 처리하므로, 두 번째 요청은 첫 번째가 끝난 뒤 답을 한 번 더 생성함
+//   첫 요청이 그 전에 거절됐으면 기다리는 답변이 없으므로 다시 보내지 않음 (중복이 아니라 단순 재시도가 됨)
 const wait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
 export async function resubmitUser({ timeout }) {
   const body = chatBody(nextPrompt());
   const base = { session: newSession('r'), user: userId(), timeout };
-  const first = postChatAsync(body, chatParams({ ...base, userType: 'resubmit' }));
+  let finished = false;
+  const first = postChatAsync(body, chatParams({ ...base, userType: 'resubmit' }))
+    .then((res) => { finished = true; return record(res, 'resubmit'); });
   await wait(RESUBMIT_DELAY);
-  const second = postChatAsync(body, chatParams({ ...base, userType: 'resubmit_dup' }));
-  const [a, b] = await Promise.all([first, second]);
-  pause([record(a, 'resubmit'), record(b, 'resubmit_dup')]);
+  const outcomes = [first];
+  if (!finished) {
+    outcomes.push(postChatAsync(body, chatParams({ ...base, userType: 'resubmit_dup' }))
+      .then((res) => record(res, 'resubmit_dup')));
+  }
+  pause(await Promise.all(outcomes));
 }
 
-// 몰아 보내는 사용자: 서로 다른 대화 여러 개를 동시에 보내고 모두 끝날 때까지 기다림
-export function hogUser({ timeout }) {
-  const requests = Array.from({ length: HOG_PARALLEL }, (_, i) => ({
-    body: chatBody(nextPrompt(i)),
-    params: chatParams({ session: newSession(`h${i}`), user: userId('hog'), userType: 'hog', timeout }),
-  }));
-  pause(postChatBatch(requests).map((res) => record(res, 'hog')));
+// 몰아 보내는 사용자의 탭 하나: 탭마다 다른 대화를 이어 감. 탭은 여러 개지만 사용자 ID는 모두 같음
+export function hogTab({ timeout }) {
+  const params = chatParams({ session: newSession('h'), user: 'hog', userType: 'hog', timeout });
+  pause([record(postChat(chatBody(nextPrompt()), params), 'hog')]);
 }
