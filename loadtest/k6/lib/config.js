@@ -3,13 +3,13 @@
 const env = (name, fallback) => (__ENV[name] === undefined || __ENV[name] === '' ? fallback : __ENV[name]);
 
 export const TARGET = env('TARGET', 'gateway');            // gateway | hermes | ollama
-export const SCENARIO = env('SCENARIO', 'basic');          // basic | resubmit | hog
+export const SCENARIO = env('SCENARIO', 'basic');          // basic | control | resubmit | hog
 
 export const TIMEOUT_FACTOR = Number(env('LOADTEST_TIMEOUT_FACTOR', 3));      // 타임아웃 = 기준 응답 시간 × 이 값
 export const BASELINE_SECONDS = Number(env('LOADTEST_BASELINE_SECONDS', 0));  // 0이면 시작 전에 측정
 
-export const USERS = Number(env('LOADTEST_USERS', 3));                 // resubmit·hog의 일반 사용자 수
-export const DURATION = env('LOADTEST_DURATION', '5m');                // resubmit·hog의 실행 시간
+export const USERS = Number(env('LOADTEST_USERS', 2));                 // control·resubmit·hog의 일반 사용자 수
+export const DURATION = env('LOADTEST_DURATION', '5m');                // control·resubmit·hog의 실행 시간
 export const HOG_PARALLEL = Number(env('LOADTEST_HOG_PARALLEL', 4));   // hog 사용자가 동시에 보내는 요청 수
 export const RESUBMIT_DELAY = Number(env('LOADTEST_RESUBMIT_DELAY', 3)); // 첫 요청 후 다시 보낼 때까지(초)
 

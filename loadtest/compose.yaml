@@ -44,18 +44,18 @@ services:
       HERMES_API_KEY: ${HERMES_API_KEY}
       GATEWAY_API_KEY: ${GATEWAY_API_KEY}
       # 시나리오와 타임아웃 (.env에 없으면 기본값)
-      SCENARIO: ${LOADTEST_SCENARIO:-basic}                       # basic | resubmit | hog
+      SCENARIO: ${LOADTEST_SCENARIO:-basic}                       # basic | control | resubmit | hog
       LOADTEST_TIMEOUT_FACTOR: ${LOADTEST_TIMEOUT_FACTOR:-3}      # 타임아웃 = 기준 응답 시간 × 이 값
       LOADTEST_BASELINE_SECONDS: ${LOADTEST_BASELINE_SECONDS:-}   # 비우면 시작 전에 측정
-      LOADTEST_USERS: ${LOADTEST_USERS:-3}                        # resubmit·hog의 일반 사용자 수
-      LOADTEST_DURATION: ${LOADTEST_DURATION:-5m}                 # resubmit·hog의 실행 시간
+      LOADTEST_USERS: ${LOADTEST_USERS:-2}                        # control·resubmit·hog의 일반 사용자 수
+      LOADTEST_DURATION: ${LOADTEST_DURATION:-5m}                 # control·resubmit·hog의 실행 시간
       LOADTEST_HOG_PARALLEL: ${LOADTEST_HOG_PARALLEL:-4}          # hog 사용자가 동시에 보내는 요청 수
       # 결과 파일 머리말에 기록할 실험 변수
       OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL}
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH}
       OLLAMA_KV_CACHE_TYPE: ${OLLAMA_KV_CACHE_TYPE}
       OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE}
-      GATEWAY_MAX_CONCURRENT: ${GATEWAY_MAX_CONCURRENT}
+      GATEWAY_MAX_CONCURRENT: ${GATEWAY_MAX_CONCURRENT:-auto}
       # 결과를 Prometheus로 전송 → Grafana에서 확인
       K6_OUT: experimental-prometheus-rw
       K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write

@@ -51,7 +51,7 @@ flowchart LR
 | **부하 생성** | k6 | 동시 사용자를 단계적으로 늘리며 스트리밍 요청 |
 | **체감 측정** | Playwright | 실제 브라우저로 채팅 화면 사용. 부하는 만들지 않고 소수로 체감 속도만 측정 |
 | **테스트 대상** | Web GUI | 채팅 화면. 전송·첫 글자 표시·완료 시점을 Performance mark로 기록 (구현 예정, 화면 파일은 게이트웨이가 제공) |
-| | API Gateway (Caddy) | 클라이언트의 진입점. 키 확인·교체(Hermes 키는 게이트웨이에만 둠), 스트리밍 중계, 동시 요청 제한 실험, 요청 지표. 서비스 로직은 두지 않음 |
+| | API Gateway (Caddy) | 클라이언트의 진입점. 키 확인·교체(Hermes 키는 게이트웨이에만 둠), 스트리밍 중계, 과부하 방지(전체 동시 요청 제한), 요청 지표. 서비스 로직은 두지 않음 |
 | | Hermes Agent | 에이전트 루프, 도구 호출. OpenAI 호환 API |
 | | MCP Server | 도구 호출이 섞인 실제 에이전트 부하 재현 |
 | | Ollama | 로컬 모델 서빙 (`qwen3:4b` 2507 instruct, GPU 없이 CPU로 동작) |
@@ -100,7 +100,7 @@ flowchart LR
 |---|---|---|
 | 구간별 비용 | 대상: Ollama 직접 / Hermes 경유 / 게이트웨이 경유 (`LOADTEST_TARGET`) | 오케스트레이션·게이트웨이 계층이 각각 더하는 지연 |
 | 동시 처리 수 | `OLLAMA_NUM_PARALLEL` | TTFT와 처리량의 트레이드오프 (KV 캐시가 슬롯 수만큼 늘어 메모리도 함께 확인) |
-| 동시 요청 제한 | `GATEWAY_MAX_CONCURRENT` | 넘치는 요청을 기다리게 하지 않고 바로 거절(503)했을 때 받은 요청의 응답 시간이 안정되는지, 거절률은 얼마인지 |
+| 동시 요청 제한 | `GATEWAY_MAX_CONCURRENT` (0 = 개선 전, auto = 개선 후) | 넘치는 요청을 기다리게 하지 않고 바로 거절(503)했을 때 받은 요청의 응답 시간이 안정되는지, 거절률은 얼마인지 |
 | 콜드 스타트 | `OLLAMA_KEEP_ALIVE` | 모델 재적재로 생기는 첫 요청 지연 |
 | 컨텍스트 길이 | `OLLAMA_CONTEXT_LENGTH` | 메모리 사용과 속도 변화 |
 | KV 캐시 정밀도 | `OLLAMA_KV_CACHE_TYPE` (f16 / q8_0 / q4_0) | 메모리 절감과 속도·품질 변화 |
@@ -114,6 +114,7 @@ flowchart LR
 | 시나리오 | 재현하는 상황 | 보는 것 |
 |---|---|---|
 | `basic` | 사용자 1 → 5 → 10명 | 대기열이 생기는 지점, 굿풋과 타임아웃 |
+| `control` | 일반 사용자만 (과부하가 아닌 인원) | 아래 두 시나리오와 비교할 대조군 |
 | `resubmit` | 답변을 기다리던 중 같은 세션으로 다시 보냄 (중복 클릭, 새로고침) | 겹친 요청이 하네스 자원을 차지해 일반 사용자가 얼마나 밀리는지 |
 | `hog` | 한 사용자가 여러 대화를 동시에 보냄 | 일반 사용자의 응답 시간과 타임아웃이 얼마나 나빠지는지 |
 
@@ -271,7 +272,7 @@ GPU 없이 CPU만으로 돌아가는 `qwen3:4b` 2507 instruct(약 2.5GB)를 씁�
 ```bash
 docker compose run --rm smoke                                        # 먼저 요청 한 건 점검 (Ollama 직접 / Hermes / Gateway)
 docker compose run --rm k6 run /scripts/chat.js                    # Gateway 경유 (결과: loadtest/results/*.txt, 대시보드 데이터 *.json)
-docker compose run --rm -e SCENARIO=resubmit k6 run /scripts/chat.js   # 과부하 시나리오: resubmit | hog
+docker compose run --rm -e SCENARIO=resubmit k6 run /scripts/chat.js   # 과부하 시나리오: control | resubmit | hog
 docker compose run --rm -e TARGET=hermes k6 run /scripts/chat.js   # Hermes 직접 (게이트웨이 비용 비교)
 docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직접 (기준선)
 docker compose run --rm -e SCENARIO=k6-10vus playwright              # k6 부하 중 브라우저 체감 지연

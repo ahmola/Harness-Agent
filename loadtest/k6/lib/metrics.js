@@ -10,7 +10,7 @@ const metrics = {
   success: new Counter('llm_success'),                   // 성공 = 굿풋. 타임아웃 안에 정상 응답
   errors: new Counter('llm_errors'),                     // 실패 (HTTP 오류 + 스트림 안의 실패)
   timeouts: new Counter('llm_timeouts'),                 // 타임아웃: 사용자가 기다리다 포기 (k6가 연결을 끊음)
-  rejected: new Counter('llm_rejected'),                 // 게이트웨이의 동시 요청 제한으로 거절(503)
+  rejected: new Counter('llm_rejected'),                 // 처리하지 않고 바로 거절한 요청 (REJECT_STATUS)
   duration: new Trend('llm_duration', true),             // 요청 → 응답 완료 (대기열 대기 포함). 성공만
   ttfb: new Trend('llm_ttfb', true),                     // 첫 바이트. Ollama 직접일 때만 (≈ 대기 + TTFT)
   promptTokens: new Counter('llm_prompt_tokens'),        // 입력 토큰 (응답의 usage)
@@ -20,6 +20,10 @@ const metrics = {
 export const Outcome = { SUCCESS: 'success', ERROR: 'error', TIMEOUT: 'timeout', REJECTED: 'rejected' };
 
 const K6_REQUEST_TIMEOUT = 1050;                         // k6 오류 코드: 요청 타임아웃
+
+// 과부하 방지로 거절했다는 응답. 고장이 아니므로 실패와 따로 셈
+//   503: 전체 동시 요청 제한 (게이트웨이) · 429: 사용자별 제한 · 409: 같은 세션의 요청이 처리 중
+const REJECT_STATUS = [503, 429, 409];
 
 // Hermes는 스트리밍 중 실패해도 HTTP 200을 반환하고, 실패는 본문의 finish_reason: "error"로만 알림
 //   → 상태 코드뿐 아니라 본문까지 검사해야 실패율이 정확함
@@ -33,7 +37,7 @@ export function record(res, userType) {
     metrics.timeouts.add(1, tags);
     return Outcome.TIMEOUT;
   }
-  if (TARGET === 'gateway' && res.status === 503) {      // 동시 요청 제한(GATEWAY_MAX_CONCURRENT)
+  if (REJECT_STATUS.includes(res.status)) {
     metrics.rejected.add(1, tags);
     return Outcome.REJECTED;
   }
@@ -78,6 +82,7 @@ export function perUserTypeSummary(userTypes) {
   for (const t of userTypes) {
     out[`llm_success{user_type:${t}}`] = ['count>=0'];
     out[`llm_timeouts{user_type:${t}}`] = ['count>=0'];
+    out[`llm_rejected{user_type:${t}}`] = ['count>=0'];
     out[`llm_duration{user_type:${t}}`] = ['max>=0'];
   }
   return out;

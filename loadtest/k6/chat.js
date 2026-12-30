@@ -4,6 +4,7 @@
 //   (요청 하나가 수십 초, 모델 하나를 모두가 나눠 씀, 세션이 있음)
 //
 //   SCENARIO=basic    : 사용자를 1명 → 5명 → 10명으로 늘림. 대기열이 생기는 지점과 처리량 한계
+//   SCENARIO=control  : 일반 사용자만. resubmit·hog와 비교할 기준 (대조군)
 //   SCENARIO=resubmit : 일반 사용자 + 답변을 기다리던 중 같은 세션으로 다시 보내는 사용자 (중복 클릭, 새로고침)
 //   SCENARIO=hog      : 일반 사용자 + 서로 다른 대화 여러 개를 동시에 보내는 사용자 (여러 탭, 스크립트)
 //
@@ -50,6 +51,10 @@ const SCENARIOS = {
         ...WAIT_FOR_QUEUE,
       },
     },
+  },
+  control: {
+    userTypes: ['normal'],
+    executors: { normal: steady('normalUser', USERS) },
   },
   resubmit: {
     userTypes: ['normal', 'resubmit', 'resubmit_dup'],

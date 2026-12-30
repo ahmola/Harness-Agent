@@ -96,7 +96,7 @@ services:
       - hermes_data:/opt/data                                         # 세션·상태 DB (SQLite). named volume이어야 Docker Desktop에서도 WAL 사용
       - ./llm/orchestration/hermes-config.yaml:/opt/data/config.yaml  # 모델·실행 예산·MCP 설정
 
-  # API 게이트웨이 (Caddy): 클라이언트의 진입점. 키 확인·교체, 스트리밍 중계, 동시 요청 제한 실험, 지표
+  # API 게이트웨이 (Caddy): 클라이언트의 진입점. 키 확인·교체, 스트리밍 중계, 동시 요청 제한, 지표
   #   설정: llm/gateway/Caddyfile
   gateway:
     image: caddy:2.11.9-alpine
@@ -106,7 +106,18 @@ services:
     environment:
       GATEWAY_API_KEY: ${GATEWAY_API_KEY}              # 클라이언트가 보내는 키
       HERMES_API_KEY: ${HERMES_API_KEY}                # 게이트웨이가 Hermes에 보내는 키
-      GATEWAY_MAX_CONCURRENT: ${GATEWAY_MAX_CONCURRENT}  # [실험] 동시 요청 제한 (0 = 없음)
+      GATEWAY_MAX_CONCURRENT: ${GATEWAY_MAX_CONCURRENT:-auto}  # 채팅 동시 요청 제한 (auto | 0 = 없음 | 숫자)
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL}      # auto 계산에 사용
+    # auto = 모델의 동시 처리 수 × 2 (처리 중 1건 + 바로 다음 대기 1건)
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if [ "$$GATEWAY_MAX_CONCURRENT" = auto ]; then
+          export GATEWAY_MAX_CONCURRENT=$$((OLLAMA_NUM_PARALLEL * 2))
+        fi
+        echo "채팅 동시 요청 제한: $$GATEWAY_MAX_CONCURRENT (0 = 없음)"
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
     volumes:
       - ./llm/gateway/Caddyfile:/etc/caddy/Caddyfile:ro
     ports: ["127.0.0.1:8080:8080"]                     # 9180(지표)은 Prometheus만 접근 (외부에 열지 않음)
