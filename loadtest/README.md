@@ -120,6 +120,12 @@ loadtest/results/20261230-010956_gateway_basic_np1_max0.json   # 테스트 구�
 
 - 대시보드 JSON에서 쿼리를 읽으므로, 패널을 추가하거나 고쳐도 이 스크립트는 고칠 필요가 없습니다.
 - Prometheus는 기본으로 15일이 지난 데이터를 지우고, 볼륨을 지우면(`down -v`) 바로 사라집니다. 이 파일은 레포 폴더에 남아 그 뒤에도 숫자를 비교할 수 있습니다. Grafana 화면으로 다시 보려면 Prometheus에 원본이 남아 있어야 합니다.
+- 요청이 없던 구간의 비율(`0 ÷ 0`)처럼 계산할 수 없는 값은 `null`로 저장합니다.
+- 저장에 실패했거나 지난 구간을 다시 받고 싶으면, 테스트를 다시 돌리지 않고 이 스크립트만 실행합니다. `START`·`END`는 Unix 초(UTC)입니다.
+
+  ```bash
+  docker compose run --rm --no-deps --entrypoint k6 -e K6_OUT= -e START=1798650000 -e END=1798650400 -e OUT=/results/again.json k6 run --quiet /scripts/export-dashboard.js
+  ```
 - 모니터링(`--profile monitoring`)이 꺼져 있으면 경고만 하고 넘어갑니다. 테스트 결과에는 영향이 없습니다.
 
 ```json
