@@ -77,6 +77,8 @@ flowchart LR
 | 초당 토큰 수 | 생성 속도 | k6 |
 | 처리량 | 초당 완료 요청 수 | k6 |
 | 실패율 | 대기열 초과, 스트림 내 실패 포함 | k6 |
+| **굿풋** | 타임아웃 안에 끝난 성공 요청. 처리량은 같아도 부하 조절로 달라짐 | k6 |
+| 타임아웃 비율 | 사용자가 기다리다 포기한 요청 비율. 사용자 유형별로 나눠 봄 | k6 |
 | 거절률 | 동시 요청 제한으로 503을 받은 비율 | Gateway |
 | **체감 TTFT** | 전송 → 첫 글자가 **화면에 보일 때까지** | Playwright |
 | **체감 완료 시간** | 전송 → 답변이 모두 그려질 때까지 | Playwright |
@@ -106,6 +108,16 @@ flowchart LR
 | 부하 중 체감 지연 | k6 부하를 거는 동안 Playwright로 화면 사용 | 서버 지표와 사용자 체감의 차이 (네트워크·렌더링 지연) |
 
 실험 변수는 모두 `.env`에서 바꿔가며 측정합니다.
+
+**과부하 시나리오** (`LOADTEST_SCENARIO`): 일반 백엔드와 다른 LLM 하네스의 과부하 상황을 재현하고, 부하 조절 전후를 비교합니다.
+
+| 시나리오 | 재현하는 상황 | 보는 것 |
+|---|---|---|
+| `basic` | 사용자 1 → 5 → 10명 | 대기열이 생기는 지점, 굿풋과 타임아웃 |
+| `resubmit` | 답변을 기다리던 중 같은 세션으로 다시 보냄 (중복 클릭, 새로고침) | 겹친 요청이 하네스 자원을 차지해 일반 사용자가 얼마나 밀리는지 |
+| `hog` | 한 사용자가 여러 대화를 동시에 보냄 | 일반 사용자의 응답 시간과 타임아웃이 얼마나 나빠지는지 |
+
+**비교는 절대값이 아니라 상대값으로** 합니다. 노트북(CPU)과 서버(GPU)의 속도는 다르지만, 같은 환경에서 부하 조절 전후의 굿풋·타임아웃 비율·응답 시간 배율은 비교할 수 있습니다. 클라이언트 타임아웃도 "대기열 없을 때 요청 1건 시간 × 3"으로 정해, 하드웨어가 바뀌어도 같은 의미가 되게 합니다(`LOADTEST_TIMEOUT_FACTOR`, 자세한 내용은 [loadtest/README.md](loadtest/README.md#타임아웃과-굿풋-하드웨어가-바뀌어도-같은-의미로)).
 
 ## 결과
 
@@ -259,6 +271,7 @@ GPU 없이 CPU만으로 돌아가는 `qwen3:4b` 2507 instruct(약 2.5GB)를 씁�
 ```bash
 docker compose run --rm smoke                                        # 먼저 요청 한 건 점검 (Ollama 직접 / Hermes / Gateway)
 docker compose run --rm k6 run /scripts/chat.js                    # Gateway 경유 (결과: loadtest/results/*.txt, 대시보드 데이터 *.json)
+docker compose run --rm -e SCENARIO=resubmit k6 run /scripts/chat.js   # 과부하 시나리오: resubmit | hog
 docker compose run --rm -e TARGET=hermes k6 run /scripts/chat.js   # Hermes 직접 (게이트웨이 비용 비교)
 docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직접 (기준선)
 docker compose run --rm -e SCENARIO=k6-10vus playwright              # k6 부하 중 브라우저 체감 지연
