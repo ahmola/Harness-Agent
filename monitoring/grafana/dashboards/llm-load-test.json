@@ -440,6 +440,190 @@
       "description": "초당 생성한 출력 토큰. 모델의 실제 생산량으로, 동시 사용자를 늘려도 그대로면 모델이 병목"
     },
     {
+      "id": 21,
+      "type": "row",
+      "title": "요청 결과와 사용자 유형 (k6)",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 15
+      }
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "요청 결과 (분당)",
+      "description": "요청 1건은 성공 / 타임아웃(사용자가 기다리다 포기) / 거절(게이트웨이 동시 요청 제한) / 실패 중 하나로 끝남. 처리량이 같아도 성공 비율은 부하 조절로 달라짐",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(k6_llm_success_total[1m])) * 60",
+          "legendFormat": "성공 (굿풋)"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(k6_llm_timeouts_total[1m])) * 60",
+          "legendFormat": "타임아웃"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(k6_llm_rejected_total[1m])) * 60",
+          "legendFormat": "거절"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(k6_llm_errors_total[1m])) * 60",
+          "legendFormat": "실패"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "사용자 유형별 p95 응답 시간 (성공한 요청)",
+      "description": "resubmit·hog 시나리오에서 일반 사용자(normal)가 다른 사용자 때문에 얼마나 느려지는지. 테스트 시작부터의 누적값",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (user_type) (k6_llm_duration_p95)",
+          "legendFormat": "{{user_type}}"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "사용자 유형별 타임아웃 비율",
+      "description": "응답을 끝까지 받은 요청과 타임아웃된 요청 중 타임아웃 비율. 테스트 시작부터의 누적값",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (user_type) (k6_llm_timeouts_total) or (sum by (user_type) (k6_llm_requests_total) * 0)) / ((sum by (user_type) (k6_llm_timeouts_total) or (sum by (user_type) (k6_llm_requests_total) * 0)) + (sum by (user_type) (k6_llm_requests_total) or (sum by (user_type) (k6_llm_timeouts_total) * 0)))",
+          "legendFormat": "{{user_type}}"
+        }
+      ]
+    },
+    {
       "type": "row",
       "title": "게이트웨이 (Caddy)",
       "id": 17,
@@ -448,7 +632,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 15
+        "y": 24
       },
       "panels": []
     },
@@ -464,7 +648,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 16
+        "y": 25
       },
       "targets": [
         {
@@ -507,7 +691,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 16
+        "y": 25
       },
       "targets": [
         {
@@ -550,7 +734,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 16
+        "y": 25
       },
       "targets": [
         {
@@ -590,7 +774,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 24
+        "y": 33
       },
       "panels": []
     },
@@ -606,7 +790,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 25
+        "y": 34
       },
       "targets": [
         {
@@ -655,7 +839,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 25
+        "y": 34
       },
       "targets": [
         {
@@ -700,7 +884,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 33
+        "y": 42
       },
       "panels": [
         {
