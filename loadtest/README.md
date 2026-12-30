@@ -11,6 +11,7 @@
 
 ```bash
 docker compose run --rm k6 run /scripts/chat.js                         # 기본: basic 시나리오, Gateway 경유
+docker compose run --rm -e SCENARIO=control k6 run /scripts/chat.js     # 일반 사용자만 (아래 둘과 비교할 대조군)
 docker compose run --rm -e SCENARIO=resubmit k6 run /scripts/chat.js    # 같은 세션으로 다시 보내는 사용자
 docker compose run --rm -e SCENARIO=hog k6 run /scripts/chat.js         # 요청을 몰아 보내는 사용자
 docker compose run --rm -e TARGET=hermes k6 run /scripts/chat.js        # Hermes 직접 (게이트웨이 비용 비교)
@@ -39,6 +40,7 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 | 시나리오 | 사용자 | 재현하는 문제 |
 |---|---|---|
 | `basic` | 1명 → 5명 → 10명으로 늘림 (6분) | 동시 처리 수를 넘는 요청이 대기열에 쌓여 응답 시간이 늘어나는 지점 |
+| `control` | 일반 사용자 `LOADTEST_USERS`명 | 없음. **대조군**: `resubmit`·`hog`에서 일반 사용자가 얼마나 나빠졌는지 비교할 기준 |
 | `resubmit` | 일반 사용자 `LOADTEST_USERS`명 + 다시 보내는 사용자 1명 | 답변을 기다리던 중 **같은 세션으로 다시 보냄**(중복 클릭, 새로고침). Hermes는 같은 세션의 요청을 차례로 처리하므로, 두 번째 요청은 첫 번째가 끝난 뒤 답을 한 번 더 생성함 |
 | `hog` | 일반 사용자 `LOADTEST_USERS`명 + 몰아 보내는 사용자 1명 | 한 사용자가 **서로 다른 대화 여러 개를 동시에** 보냄(여러 탭, 스크립트). 일반 사용자가 그만큼 밀림 |
 
@@ -46,8 +48,8 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 
 | 설정 (`.env`) | 기본값 | 의미 |
 |---|---|---|
-| `LOADTEST_USERS` | 3 | `resubmit`·`hog`의 일반 사용자 수 |
-| `LOADTEST_DURATION` | 5m | `resubmit`·`hog`의 실행 시간 |
+| `LOADTEST_USERS` | 2 | `control`·`resubmit`·`hog`의 일반 사용자 수. 일반 사용자만으로는 과부하가 되지 않게 `OLLAMA_NUM_PARALLEL × LOADTEST_TIMEOUT_FACTOR`보다 작게 둠 (3명이면 3 × 기준 시간 = 타임아웃이라 이미 경계) |
+| `LOADTEST_DURATION` | 5m | `control`·`resubmit`·`hog`의 실행 시간 |
 | `LOADTEST_HOG_PARALLEL` | 4 | `hog` 사용자가 동시에 보내는 요청 수 |
 
 모든 요청에 사용자 식별 헤더(`X-User-Id`)를 붙입니다. 지금은 아무도 쓰지 않고, 사용자별 제어를 할 계층이 쓸 자리입니다.
@@ -85,7 +87,7 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 |---|---|
 | `llm_success` | 성공 = **굿풋**. 타임아웃 안에 정상 응답을 끝까지 받은 요청 |
 | `llm_timeouts` | 타임아웃: 사용자가 기다리다 포기 (k6가 연결을 끊음) |
-| `llm_rejected` | 게이트웨이의 동시 요청 제한으로 거절(503)된 요청. 거절되면 5초 뒤 다시 보냄 |
+| `llm_rejected` | 처리하지 않고 바로 거절된 요청: 503(게이트웨이의 전체 동시 요청 제한), 429(사용자별 제한), 409(같은 세션 처리 중). 고장이 아니라 과부하 방지이므로 실패와 따로 셈. 거절되면 5초 뒤 다음 질문을 보냄 |
 | `llm_errors` | 실패 (HTTP 오류 + 스트림 안의 실패) |
 | `llm_requests` | 응답을 끝까지 받은 요청 (성공 + 실패). 초당 값 = 처리량 |
 | `llm_duration` | 요청 → 응답 완료 (대기열 대기 포함). 성공한 요청만 |
@@ -93,7 +95,7 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 | `llm_prompt_tokens` | 입력 토큰 수. Hermes 경유면 시스템 프롬프트가 더해져 커짐 |
 | `llm_ttfb` | 첫 바이트까지 시간. **`TARGET=ollama`일 때만** 기록 (Hermes는 빈 첫 청크를 즉시 보내 의미 없음) |
 
-모든 지표에 `user_type` 태그가 붙습니다. 요약에는 시나리오의 사용자 유형별 성공·타임아웃·응답 시간이 따로 나옵니다(`THRESHOLDS` 아래, 항상 통과하는 기준으로 표시만 함). `checks`(응답을 받은 요청 중 본문 검사 통과율 95% 이상)는 타임아웃·거절을 포함하지 않습니다. 부하 실험에서 의도한 결과이기 때문입니다.
+모든 지표에 `user_type` 태그가 붙습니다. 요약에는 시나리오의 사용자 유형별 성공·타임아웃·거절·응답 시간이 따로 나옵니다(`THRESHOLDS` 아래, 항상 통과하는 기준으로 표시만 함). `checks`(응답을 받은 요청 중 본문 검사 통과율 95% 이상)는 타임아웃·거절을 포함하지 않습니다. 부하 실험에서 의도한 결과이기 때문입니다.
 
 ## 결과 파일
 
@@ -104,7 +106,7 @@ loadtest/results/20261230-010956_gateway_basic_np1.txt    # k6 요약. <UTC 시�
 loadtest/results/20261230-010956_gateway_basic_np1.json   # 테스트 구간의 Grafana 대시보드 데이터
 ```
 
-파일 맨 위에 대상, 모델, 시나리오, 타임아웃 배수, 실험 변수(`.env` 기준)를 기록하고, 측정한 기준 응답 시간과 타임아웃은 그 아래 로그에 남겨서 실험끼리 비교할 수 있습니다. 매초 찍히는 진행 표시는 마지막 한 줄(`N complete and M interrupted`)만 남깁니다. 결과 폴더에 쓸 수 없으면 테스트는 그대로 돌고 화면에만 출력합니다. 이때는 `.env`의 `HERMES_UID`/`HERMES_GID`가 `id -u`/`id -g`와 같은지 확인합니다.
+파일 맨 위에 대상, 모델, 시나리오, 타임아웃 배수, 실험 변수(`.env` 기준)를 기록하고, 측정한 기준 응답 시간과 타임아웃은 그 아래 로그에 남겨서 실험끼리 비교할 수 있습니다. 매초 찍히는 진행 표시는 마지막 것만 남깁니다. 결과 폴더에 쓸 수 없으면 테스트는 그대로 돌고 화면에만 출력합니다. 이때는 `.env`의 `HERMES_UID`/`HERMES_GID`가 `id -u`/`id -g`와 같은지 확인합니다.
 
 ### 대시보드 데이터 (`.json`)
 

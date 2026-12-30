@@ -23,11 +23,12 @@ write_header() {
 
 # 매초 찍히는 진행 표시를 걸러냄
 #   "running (...)" 줄과 시나리오별 진행 막대("<시나리오> [ 42% ] ...")는 마지막 것만 끝에 남김
+#   이름 뒤의 상태 기호는 ✓ ✗ ↓(새 요청을 멈추고 남은 요청을 기다리는 중) 등 무엇이든 허용
 #   준비 단계 막대("Run [ 100% ] setup()")는 버림. 빈 줄은 연속 2줄까지
 drop_progress() {
   awk '
     /^running \(/                           { running = $0; next }
-    /^[A-Za-z][A-Za-z0-9_-]* +(✓ |✗ )?\[/   { if (!($1 in bar)) order[++n] = $1; bar[$1] = $0; next }
+    /^[A-Za-z][A-Za-z0-9_-]* +([^ ]+ +)?\[ *[0-9]+% \]/ { if (!($1 in bar)) order[++n] = $1; bar[$1] = $0; next }
     /^[[:space:]]*$/                        { if (++blank > 2) next; print; next }
                                             { blank = 0; print }
     END {

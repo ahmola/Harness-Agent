@@ -12,7 +12,7 @@ Hermes의 `api_server`(설정의 `platform_toolsets.api_server`, `.env`의 `API_
 |---|---|
 | 키 확인·교체 | 클라이언트의 `GATEWAY_API_KEY`를 확인하고, Hermes에는 `HERMES_API_KEY`로 바꿔 보냄. Hermes 키는 게이트웨이에만 둠 |
 | 스트리밍 중계 | `flush_interval -1`: 응답 조각을 모으지 않고 바로 전달 |
-| 동시 요청 제한 (실험) | `.env`의 `GATEWAY_MAX_CONCURRENT`. 처리 중인 요청이 이 수면 새 요청은 기다리지 않고 바로 503 + `Retry-After` (0 = 제한 없음) |
+| 과부하 방지 | 채팅 요청의 전체 동시 수 제한(`GATEWAY_MAX_CONCURRENT`). 넘는 요청은 기다리지 않고 바로 503 + `Retry-After`. 모델 목록 같은 가벼운 요청은 막지 않음 |
 | 지표 | Caddy 내장 Prometheus 지표, 9180 포트 (외부에 열지 않음) |
 
 `.env`를 바꾸면 `docker compose up -d --force-recreate gateway`로 다시 만듭니다.
@@ -62,4 +62,4 @@ nginx도 같은 일을 할 수 있지만, 오픈소스판은 Prometheus 지표�
 어느 단계에서도 게이트웨이의 역할은 같습니다. 대화 기록 같은 서비스 기능이 필요해지면 게이트웨이에 넣지 않고 게이트웨이 뒤에 API 서버를 따로 둡니다.
 
 - 느려졌을 때 DB 때문인지 모델 대기 때문인지 구간이 나뉘어 보임
-- 동시 요청 제한을 채팅 요청에만 걸고, 대화 목록 조회 같은 가벼운 요청은 막지 않을 수 있음
+- 지금처럼 동시 요청 제한을 채팅 요청에만 걸면, 대화 목록 조회 같은 가벼운 요청은 과부하 중에도 막히지 않음
