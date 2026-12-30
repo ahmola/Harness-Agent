@@ -30,6 +30,12 @@ function legend(format, labels) {
   return format.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => labels[k] ?? '');
 }
 
+// Prometheus는 0 ÷ 0(예: 요청이 없던 구간의 거절률)을 "NaN"으로 돌려줌. JSON에 쓸 수 없는 값이라 null(값 없음)로 저장
+function toNumber(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function setup() {
   const start = Number(__ENV.START);
   const end = Number(__ENV.END);
@@ -56,7 +62,7 @@ export function setup() {
         series: body ? body.data.result.map((s) => ({
           name: legend(target.legendFormat, s.metric),
           labels: s.metric,
-          values: s.values.map(([t, v]) => [new Date(t * 1000).toISOString(), Number(v)]),
+          values: s.values.map(([t, v]) => [new Date(t * 1000).toISOString(), toNumber(v)]),
         })) : [],
         ...(body ? {} : { error: `status ${res.status}: ${String(res.body).slice(0, 200)}` }),
       });
