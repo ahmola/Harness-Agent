@@ -23,7 +23,7 @@ Hermes에도 진행 중인 실행에 다시 붙는 `/v1/runs` API가 있습니�
 | 단계 | 내용 | 상태 |
 |---|---|---|
 | 1 | 스트리밍 중계, 연결이 끊기면 Hermes 요청도 취소 | 완료 |
-| 2 | 진행 중인 답변에 이어 붙이기, 연결이 끊긴 뒤 잠시 유지 | 예정 |
+| 2 | 진행 중인 답변에 이어 붙이기, 연결이 끊긴 뒤 잠시 유지 | 완료 |
 | 3 | 사용자별(429)·전체(503) 생성 수 제한 | 예정 |
 | 4 | Docker Compose·Caddy·지표 연결 | 예정 |
 | 5 | k6 전후 비교 | 예정 |
@@ -31,14 +31,37 @@ Hermes에도 진행 중인 실행에 다시 붙는 `/v1/runs` API가 있습니�
 ## 왜 WebFlux인가
 
 - 답변 하나가 수십 초 걸리므로, 기다리는 동안 스레드를 붙잡지 않습니다.
-- 답변 공유와 취소(2단계)를 Reactor 기능(`replay`, `refCount`)으로 처리해, 직접 짜는 동시성 코드를 줄입니다.
+- 답변 공유와 취소를 Reactor 기능(`replay`, `refCount`)으로 처리해, 직접 짜는 동시성 코드를 줄입니다.
 - 모델이 빨라지지는 않습니다. 과부하는 생성 수 제한으로 막습니다.
+
+## 이어 붙이기
+
+같은 사용자(`X-User-Id`)가 같은 대화(`X-Hermes-Session-Id`)에서 같은 본문을 또 보내면, 새로 생성하지 않고 진행 중인 답변을 처음부터 보여줍니다.
+
+| 상황 | 동작 |
+|---|---|
+| 답변 도중 다시 보냄 | 두 연결이 같은 답변을 함께 받음. Hermes 호출은 1번 |
+| 연결이 끊겼다가 `RECONNECT_GRACE`(기본 10초) 안에 돌아옴 | 생성 중이던 답변을 처음부터 받음. 그 사이 완성됐어도 볼 수 있음 |
+| 돌아오지 않음 | 유예 시간이 지나면 Hermes 요청을 취소 |
+| 답변을 끝까지 받은 뒤 같은 질문 | 새로 생성 (응답 캐시가 아님) |
+| 사용자나 대화 헤더가 없음 | 같은 요청인지 알 수 없으므로 공유하지 않고, 끊기면 바로 취소 |
+
+유예 시간 동안은 사용자가 정말 떠났어도 모델을 차지합니다. 새로고침을 살리는 대가이며, 줄이려면 `RECONNECT_GRACE`를 낮춥니다. 진행 중인 답변은 메모리에만 있으므로 서버 1대를 전제로 합니다.
+
+실제 Hermes에 같은 질문을 1초 간격으로 두 번 보냈을 때(모델은 건당 약 3.5초 걸리는 가짜):
+
+| | Hermes 직접 | 백엔드 |
+|---|---|---|
+| 모델 실행 | 2번 | **1번** |
+| 두 번째 요청이 끝날 때까지 | 6.4초 | **2.8초** |
 
 ## 구조
 
 | 클래스 | 역할 |
 |---|---|
 | `chat/ChatController` | 요청을 받고 응답 조각을 그대로 흘려보냄. 본문은 해석하지 않음 |
+| `generation/GenerationRegistry` | 생성 중인 답변 목록. 새로 생성할지 이어 붙일지 결정 |
+| `generation/Generation` | 답변 1개를 여러 연결이 나눠 보게 함. 모두 떠나면 유예 시간 뒤 취소 |
 | `chat/ChatExceptionHandler` | 오류를 OpenAI 형식으로 바꿈 (Hermes에 연결할 수 없으면 502) |
 | `hermes/HermesClient` | Hermes를 비동기로 호출. 구독이 취소되면 Hermes 연결도 끊음 |
 | `BackendProperties` | 설정값 (`application.yaml`의 `backend`) |
@@ -58,7 +81,7 @@ Hermes 주소는 `HERMES_URL`로 바꿉니다(기본 `http://localhost:8642`).
 | 구분 | 위치 | 확인하는 것 | 실행 |
 |---|---|---|---|
 | 단위 | `src/test` | 클래스 하나의 판단. 서버를 띄우지 않음 | `./gradlew test` |
-| 통합 | `src/integrationTest` | 서버를 띄우고 가짜 Hermes와 실제 HTTP로 통신. 조각 전달, 연결 끊김, 오류 | `./gradlew integrationTest` |
+| 통합 | `src/integrationTest` | 서버를 띄우고 가짜 Hermes와 실제 HTTP로 통신. 조각 전달, 연결 끊김, 이어 붙이기, 오류 | `./gradlew integrationTest` |
 | E2E | `src/e2eTest` | 실제 Hermes와 모델까지 거친 답변 | `HERMES_API_KEY=<.env의 값> ./gradlew e2eTest` |
 
 `./gradlew build`는 단위와 통합까지만 실행합니다. E2E는 먼저 `docker compose up -d`로 Hermes를 띄워야 하고, 모델 속도에 따라 수십 초 이상 걸립니다.

@@ -1,5 +1,6 @@
 package com.harness.backend.hermes;
 
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.harness.backend.BackendProperties;
@@ -23,12 +24,13 @@ class HermesClientTests {
 	private final HermesClient hermes = new HermesClient(WebClient.builder().exchangeFunction(request -> {
 		this.sent.set(request);
 		return Mono.just(ClientResponse.create(this.status).body("body").build());
-	}), new BackendProperties(new BackendProperties.Hermes("http://hermes:8642", "hermes-key")));
+	}), new BackendProperties(Duration.ZERO,
+			new BackendProperties.Hermes("http://hermes:8642", "hermes-key")));
 
 	@Test
 	@DisplayName("Hermes 키와 세션 ID를 붙여 채팅 API를 호출한다")
 	void sendsKeyAndSession() {
-		this.hermes.chat(new byte[0], "s1").block();
+		this.hermes.chat(new byte[0], "s1").blockLast();
 
 		assertThat(this.sent.get().url()).hasToString("http://hermes:8642/v1/chat/completions");
 		assertThat(this.sent.get().headers().getFirst(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer hermes-key");
@@ -38,7 +40,7 @@ class HermesClientTests {
 	@Test
 	@DisplayName("세션 ID가 없으면 세션 헤더를 보내지 않는다")
 	void omitsMissingSession() {
-		this.hermes.chat(new byte[0], null).block();
+		this.hermes.chat(new byte[0], null).blockLast();
 
 		assertThat(this.sent.get().headers().getFirst(HermesClient.SESSION_HEADER)).isNull();
 	}
@@ -48,7 +50,9 @@ class HermesClientTests {
 	void returnsErrorResponse() {
 		this.status = HttpStatus.TOO_MANY_REQUESTS;
 
-		assertThat(this.hermes.chat(new byte[0], "s1").block().getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+		assertThat(this.hermes.chat(new byte[0], "s1").blockFirst())
+			.isInstanceOfSatisfying(AnswerPart.Head.class,
+					head -> assertThat(head.status()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS));
 	}
 
 }

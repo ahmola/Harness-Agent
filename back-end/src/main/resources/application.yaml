@@ -8,6 +8,7 @@ spring:
       connect-timeout: 5s          # 응답 대기 시간에는 제한을 두지 않음 (모델이 답을 시작하기까지 수십 초 걸릴 수 있음)
 
 backend:
+  reconnect-grace: ${RECONNECT_GRACE:10s}   # 보던 사람이 모두 떠난 답변을 취소하지 않고 기다리는 시간 (새로고침 대비)
   hermes:
     url: ${HERMES_URL:http://localhost:8642}
     api-key: ${HERMES_API_KEY}     # 없으면 시작하지 않음
