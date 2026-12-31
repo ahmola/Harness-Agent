@@ -25,7 +25,12 @@ import reactor.core.publisher.Sinks;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"backend.reconnect-grace=1s", "backend.hermes.api-key=test"})
+        properties = {
+            "backend.reconnect-grace=1s",
+            "backend.limits.total=0",
+            "backend.limits.per-user=0",
+            "backend.hermes.api-key=test"
+        })
 class JoinTests {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(5);

@@ -24,7 +24,9 @@ import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 import reactor.test.StepVerifier;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"backend.limits.total=0", "backend.limits.per-user=0"})
 class ChatRelayTests {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(5);

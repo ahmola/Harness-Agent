@@ -10,7 +10,7 @@ Stack: Java 21 · Spring Boot 4.2.1 (WebFlux, WebClient) · Gradle
 
 | 문제 | k6 시나리오 | 맡는 곳 |
 |---|---|---|
-| 사용자가 몰려 대기가 끝없이 길어짐 | `basic` | Caddy |
+| 사용자가 몰려 대기가 끝없이 길어짐 | `basic` | Caddy (4단계 연결 후에는 백엔드가 이어받음, [이유](#생성-수-제한)) |
 | 기다리다 다시 보내면 같은 답변을 또 생성함 | `resubmit` | 백엔드 |
 | 한 사용자가 여러 탭으로 모델을 독점함 | `hog` | 백엔드 |
 
@@ -24,7 +24,7 @@ Hermes에도 진행 중인 실행에 다시 붙는 `/v1/runs` API가 있습니�
 |---|---|---|
 | 1 | 스트리밍 중계, 연결이 끊기면 Hermes 요청도 취소 | 완료 |
 | 2 | 진행 중인 답변에 이어 붙이기, 연결이 끊긴 뒤 잠시 유지 | 완료 |
-| 3 | 사용자별(429)·전체(503) 생성 수 제한 | 예정 |
+| 3 | 사용자별(429)·전체(503) 생성 수 제한 | 완료 |
 | 4 | Docker Compose·Caddy·지표 연결 | 예정 |
 | 5 | k6 전후 비교 | 예정 |
 
@@ -55,14 +55,31 @@ Hermes에도 진행 중인 실행에 다시 붙는 `/v1/runs` API가 있습니�
 | 모델 실행 | 2번 | **1번** |
 | 두 번째 요청이 끝날 때까지 | 6.4초 | **2.8초** |
 
+## 생성 수 제한
+
+새로 생성하기 전에 확인하고, 넘으면 기다리게 하지 않고 바로 거절합니다(`Retry-After: 5`).
+
+| 설정 | 기본값 | 넘으면 |
+|---|---|---|
+| `MAX_GENERATIONS_PER_USER` | 1 | 429. 탭을 여러 개 열어도 모델을 독점하지 못함 |
+| `MAX_GENERATIONS` | `auto` = `OLLAMA_NUM_PARALLEL × 2` | 503. 2배수인 이유는 [게이트웨이 문서](../llm/gateway/README.md) 참고 |
+
+둘 다 `0`이면 제한하지 않습니다.
+
+- **연결이 아니라 생성을 셉니다.** 이어 붙인 요청은 모델을 더 쓰지 않으므로 세지 않습니다. 연결 수만 세는 Caddy의 제한은 이것까지 거절하므로, 전체 제한도 여기서 맡습니다.
+- 확인과 자리 확보는 락 하나 안에서 함께 합니다. 자리는 완료·실패·취소 중 무엇으로 끝나든 돌려줍니다.
+- 연결을 끊고 떠난 답변도 유예 시간 동안은 생성 중이므로 자리를 차지합니다. 새로고침한 뒤 **다른** 질문을 바로 보내면 그동안 429를 받을 수 있습니다.
+- `X-User-Id`가 없는 요청은 모두 한 사용자로 셉니다. 이 값을 검증하지는 않으므로, 바꿔 보내면 사용자별 제한을 피할 수 있습니다(로그인이 생기면 해결).
+
 ## 구조
 
 | 클래스 | 역할 |
 |---|---|
 | `chat/ChatController` | 요청을 받고 응답 조각을 그대로 흘려보냄. 본문은 해석하지 않음 |
 | `generation/GenerationRegistry` | 생성 중인 답변 목록. 새로 생성할지 이어 붙일지 결정 |
+| `generation/GenerationLimiter` | 생성 중인 답변 수를 전체와 사용자별로 세고 한도를 넘으면 거절 |
 | `generation/Generation` | 답변 1개를 여러 연결이 나눠 보게 함. 모두 떠나면 유예 시간 뒤 취소 |
-| `chat/ChatExceptionHandler` | 오류를 OpenAI 형식으로 바꿈 (Hermes에 연결할 수 없으면 502) |
+| `chat/ChatExceptionHandler` | 거절과 오류를 OpenAI 형식으로 바꿈 (429, 503, Hermes에 연결할 수 없으면 502) |
 | `hermes/HermesClient` | Hermes를 비동기로 호출. 구독이 취소되면 Hermes 연결도 끊음 |
 | `BackendProperties` | 설정값 (`application.yaml`의 `backend`) |
 
@@ -83,7 +100,7 @@ Hermes 주소는 `HERMES_URL`로 바꿉니다(기본 `http://localhost:8642`).
 | 구분 | 위치 | 확인하는 것 | 실행 |
 |---|---|---|---|
 | 단위 | `unit/` | 클래스 하나의 판단. 서버를 띄우지 않음 | `./gradlew test` |
-| 통합 | `integration/` | 서버를 띄우고 가짜 Hermes와 실제 HTTP로 통신. 조각 전달, 연결 끊김, 이어 붙이기, 오류 | `./gradlew integrationTest` |
+| 통합 | `integration/` | 서버를 띄우고 가짜 Hermes와 실제 HTTP로 통신. 조각 전달, 연결 끊김, 이어 붙이기, 제한, 오류 | `./gradlew integrationTest` |
 | E2E | `e2e/` | 실제 Hermes와 모델까지 거친 답변 | `HERMES_API_KEY=<.env의 값> ./gradlew e2eTest` |
 
 `./gradlew build`는 정적 검사와 단위·통합 테스트까지 실행합니다. E2E는 먼저 `docker compose up -d`로 Hermes를 띄워야 하고, 모델 속도에 따라 수십 초 이상 걸립니다.

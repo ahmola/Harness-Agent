@@ -27,7 +27,8 @@ class HermesClientTests {
                 this.sent.set(request);
                 return Mono.just(ClientResponse.create(this.status).body("body").build());
             }),
-            new BackendProperties(Duration.ZERO, new BackendProperties.Hermes("http://hermes:8642", "hermes-key")));
+            new BackendProperties(
+                    Duration.ZERO, null, new BackendProperties.Hermes("http://hermes:8642", "hermes-key")));
 
     @Test
     @DisplayName("Hermes 키와 세션 ID를 붙여 채팅 API를 호출한다")

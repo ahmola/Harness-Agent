@@ -7,7 +7,9 @@ import static org.mockito.Mockito.mock;
 
 import com.harness.backend.BackendProperties;
 import com.harness.backend.generation.ChatRequest;
+import com.harness.backend.generation.GenerationLimiter;
 import com.harness.backend.generation.GenerationRegistry;
+import com.harness.backend.generation.RejectedException;
 import com.harness.backend.hermes.AnswerPart;
 import com.harness.backend.hermes.HermesClient;
 import java.time.Duration;
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import reactor.core.Disposable;
+import reactor.core.publisher.Flux;
 import reactor.test.publisher.TestPublisher;
 import reactor.test.scheduler.VirtualTimeScheduler;
 
@@ -38,13 +41,19 @@ class GenerationRegistryTests {
     @BeforeEach
     void setUp() {
         this.clock = VirtualTimeScheduler.getOrSet();
+        this.registry = registry(0, 0);
+    }
+
+    private GenerationRegistry registry(int total, int perUser) {
         HermesClient hermes = mock(HermesClient.class);
         given(hermes.chat(any(), any())).willAnswer(call -> {
             TestPublisher<AnswerPart> answer = TestPublisher.create();
             this.hermesCalls.add(answer);
             return answer.flux();
         });
-        this.registry = new GenerationRegistry(hermes, new BackendProperties(GRACE, null));
+        BackendProperties properties =
+                new BackendProperties(GRACE, new BackendProperties.Limits(String.valueOf(total), perUser, 1), null);
+        return new GenerationRegistry(hermes, new GenerationLimiter(properties), properties);
     }
 
     @AfterEach
@@ -190,6 +199,70 @@ class GenerationRegistryTests {
         assertThat(this.hermesCalls).hasSize(2);
     }
 
+    @Test
+    @DisplayName("이어 붙인 요청은 생성 수에 세지 않는다")
+    void doesNotCountJoinedRequests() {
+        this.registry = registry(1, 1);
+        watch(REQUEST);
+
+        assertThat(watch(REQUEST).received).isEmpty();
+        assertThat(this.hermesCalls).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("한도를 넘으면 Hermes를 호출하지 않고 거절하며, 자리가 나면 같은 요청도 받는다")
+    void rejectsOverLimit() {
+        this.registry = registry(0, 1);
+        ChatRequest other = request("u1", "s2", "다른 질문");
+        watch(REQUEST);
+
+        assertThat(watch(other).received).containsExactly("거절 USER_LIMIT");
+        assertThat(this.hermesCalls).hasSize(1);
+
+        this.hermesCalls.get(0).complete();
+        assertThat(watch(other).received).isEmpty();
+        assertThat(this.hermesCalls).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("실패하거나 취소돼도 자리를 돌려준다. 유예 시간 동안은 아직 생성 중이므로 차지한다")
+    void returnsSlotAfterFailureAndCancel() {
+        this.registry = registry(1, 0);
+        watch(REQUEST);
+        this.hermesCalls.get(0).error(new IllegalStateException());
+
+        watch(REQUEST).leave();
+        assertThat(watch(request("u2", "s2", "질문")).received).containsExactly("거절 TOTAL_LIMIT");
+        this.clock.advanceTimeBy(GRACE);
+        assertThat(watch(request("u2", "s2", "질문")).received).isEmpty();
+    }
+
+    @Test
+    @DisplayName("완료를 받자마자 보낸 다음 질문은 거절되지 않는다")
+    void returnsSlotBeforeNotifyingCompletion() {
+        this.registry = registry(1, 1);
+        List<Viewer> next = new ArrayList<>();
+        this.registry
+                .startOrJoin(REQUEST)
+                .subscribe(part -> {}, error -> {}, () -> next.add(watch(request("u1", "s1", "다음 질문"))));
+        this.hermesCalls.get(0).complete();
+
+        assertThat(next).hasSize(1);
+        assertThat(next.get(0).received).isEmpty();
+    }
+
+    @Test
+    @DisplayName("취소되는 순간에 들어와 다시 시작된 답변도 한도에 센다")
+    void countsRestartedGeneration() {
+        this.registry = registry(1, 0);
+        watch(REQUEST).leave();
+        Flux<AnswerPart> joinedTooLate = this.registry.startOrJoin(REQUEST);
+        this.clock.advanceTimeBy(GRACE);
+        joinedTooLate.subscribe();
+
+        assertThat(watch(request("u2", "s2", "질문")).received).containsExactly("거절 TOTAL_LIMIT");
+    }
+
     private void emit(int call, String text) {
         this.hermesCalls.get(call).next(new AnswerPart.Chunk(text.getBytes()));
     }
@@ -212,7 +285,8 @@ class GenerationRegistryTests {
             this.connection = registry.startOrJoin(request)
                     .subscribe(
                             part -> this.received.add(new String(((AnswerPart.Chunk) part).bytes())),
-                            error -> this.received.add("실패"),
+                            error -> this.received.add(
+                                    error instanceof RejectedException rejected ? "거절 " + rejected.reason() : "실패"),
                             () -> this.received.add("완료"));
         }
 
