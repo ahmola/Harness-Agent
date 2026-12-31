@@ -1,7 +1,6 @@
 package com.harness.backend;
 
 import java.time.Duration;
-
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -10,7 +9,5 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("backend")
 public record BackendProperties(Duration reconnectGrace, Hermes hermes) {
 
-	public record Hermes(String url, String apiKey) {
-	}
-
+    public record Hermes(String url, String apiKey) {}
 }

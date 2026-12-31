@@ -86,4 +86,15 @@ Hermes 주소는 `HERMES_URL`로 바꿉니다(기본 `http://localhost:8642`).
 | 통합 | `integration/` | 서버를 띄우고 가짜 Hermes와 실제 HTTP로 통신. 조각 전달, 연결 끊김, 이어 붙이기, 오류 | `./gradlew integrationTest` |
 | E2E | `e2e/` | 실제 Hermes와 모델까지 거친 답변 | `HERMES_API_KEY=<.env의 값> ./gradlew e2eTest` |
 
-`./gradlew build`는 단위와 통합까지만 실행합니다. E2E는 먼저 `docker compose up -d`로 Hermes를 띄워야 하고, 모델 속도에 따라 수십 초 이상 걸립니다.
+`./gradlew build`는 정적 검사와 단위·통합 테스트까지 실행합니다. E2E는 먼저 `docker compose up -d`로 Hermes를 띄워야 하고, 모델 속도에 따라 수십 초 이상 걸립니다.
+
+## 정적 검사
+
+| 도구 | 확인하는 것 | 실행 |
+|---|---|---|
+| Spotless | 코드 형식 (Palantir Java Format) | `./gradlew spotlessCheck`, 자동 수정은 `./gradlew spotlessApply` |
+| SpotBugs | 버그 가능성 (`src/main`만) | `./gradlew spotbugsMain`, 보고서는 `build/reports/spotbugs/main.html` |
+
+문제가 아니라고 판단한 SpotBugs 경고는 이유와 함께 `config/spotbugs/exclude.xml`에 적습니다.
+
+PR과 main 푸시에서 GitHub Actions(`.github/workflows/CI.yaml`)가 형식 → 버그 검사 → 단위 → 통합 순서로 실행합니다.

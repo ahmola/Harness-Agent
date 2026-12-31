@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 검토한 뒤 문제가 아니라고 판단한 경고만 이유와 함께 적음 -->
+<FindBugsFilter>
+	<!-- 요청 본문과 응답 조각은 이 서비스 안에서만 주고받고 내용을 고치지 않음.
+	     연결마다 조각을 복사하는 비용을 피하려고 배열을 그대로 공유 -->
+	<Match>
+		<Or>
+			<Class name="com.harness.backend.generation.ChatRequest"/>
+			<Class name="com.harness.backend.hermes.AnswerPart$Head"/>
+			<Class name="com.harness.backend.hermes.AnswerPart$Chunk"/>
+		</Or>
+		<Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+	</Match>
+</FindBugsFilter>

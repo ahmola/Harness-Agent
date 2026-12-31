@@ -2,6 +2,8 @@ plugins {
 	id 'java'
 	id 'org.springframework.boot' version '4.2.1'
 	id 'io.spring.dependency-management' version '1.1.7'
+	id 'com.diffplug.spotless' version '8.12.0'
+	id 'com.github.spotbugs' version '6.5.15'
 }
 
 group = 'com.harness'
@@ -57,4 +59,29 @@ tasks.register('e2eTest', Test) {
 
 tasks.named('check') {
 	dependsOn 'integrationTest'
+}
+
+// 정적 검사
+//   Spotless : 코드 형식. ./gradlew spotlessApply 로 자동 수정
+//   SpotBugs : 버그 가능성. 테스트 코드는 검사하지 않음
+spotless {
+	java {
+		palantirJavaFormat('2.103.0')
+		removeUnusedImports()
+	}
+}
+
+spotbugs {
+	effort = com.github.spotbugs.snom.Effort.MAX
+	excludeFilter = file('config/spotbugs/exclude.xml')
+}
+
+tasks.named('spotbugsMain') {
+	reports {
+		create('html') { required = true }
+	}
+}
+
+tasks.named('spotbugsTest') {
+	enabled = false
 }
