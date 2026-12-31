@@ -134,9 +134,13 @@ function useFixedBaseline() {
 
 // ── 사용자 ──────────────────────────────────────────────────
 
-// 거절되면 게이트웨이가 알려준 시간(Retry-After 5초) 안팎으로 쉬고, 아니면 1초 쉬고 다음 질문
-//   4~6초로 흩뜨림: 모두 정확히 5초마다 다시 보내면 요청이 같은 순간에 몰리고, 늘 같은 사용자가 자리를 잡음
-const pause = (outcomes) => sleep(outcomes.includes(Outcome.REJECTED) ? 4 + Math.random() * 2 : 1);
+// 다음 질문까지 쉬는 시간(초). 범위 안에서 흩뜨려 여러 사용자가 같은 순간에 몰리지 않게 함
+//   답을 받은 사용자가 거절된 사용자보다 먼저 다시 보내면, 한번 잡은 자리를 계속 지켜 누가 먼저 잡았는지가 결과를 정함
+//   그래서 답을 읽는 시간(READ)을 재시도 간격(RETRY)보다 길게 둠
+const READ = [5, 10];
+const RETRY = [4, 6];        // 게이트웨이가 알려준 Retry-After 5초 안팎
+const sleepBetween = ([min, max]) => sleep(min + Math.random() * (max - min));
+const pause = (outcomes) => sleepBetween(outcomes.every((o) => o === Outcome.REJECTED) ? RETRY : READ);
 const userId = (prefix = 'user') => `${prefix}-${exec.vu.idInTest}`;
 
 // 일반 사용자: 새 대화에서 질문 1개를 보내고 답을 기다림
