@@ -99,7 +99,7 @@ docker build -t harness-backend back-end
 docker run --rm --network harness-agent -e HERMES_URL=http://hermes:8642 -e HERMES_API_KEY=<.env의 값> harness-backend
 ```
 
-이미지는 `debian:trixie-slim`에 JRE와 애플리케이션만 담고, root가 아닌 사용자로 실행합니다.
+이미지는 Java 21 slim JRE(`liberica-runtime-container:jre-21-slim-glibc`)에 애플리케이션만 담고, root가 아닌 사용자로 실행합니다.
 
 Hermes 주소는 `HERMES_URL`로 바꿉니다(기본 `http://localhost:8642`). 
 ## 테스트
