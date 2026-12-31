@@ -8,10 +8,12 @@ import static org.mockito.Mockito.mock;
 import com.harness.backend.BackendProperties;
 import com.harness.backend.generation.ChatRequest;
 import com.harness.backend.generation.GenerationLimiter;
+import com.harness.backend.generation.GenerationMetrics;
 import com.harness.backend.generation.GenerationRegistry;
 import com.harness.backend.generation.RejectedException;
 import com.harness.backend.hermes.AnswerPart;
 import com.harness.backend.hermes.HermesClient;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +40,8 @@ class GenerationRegistryTests {
 
     private GenerationRegistry registry;
 
+    private SimpleMeterRegistry meters;
+
     @BeforeEach
     void setUp() {
         this.clock = VirtualTimeScheduler.getOrSet();
@@ -53,7 +57,9 @@ class GenerationRegistryTests {
         });
         BackendProperties properties =
                 new BackendProperties(GRACE, new BackendProperties.Limits(String.valueOf(total), perUser, 1), null);
-        return new GenerationRegistry(hermes, new GenerationLimiter(properties), properties);
+        GenerationLimiter limiter = new GenerationLimiter(properties);
+        this.meters = new SimpleMeterRegistry();
+        return new GenerationRegistry(hermes, limiter, new GenerationMetrics(this.meters, limiter), properties);
     }
 
     @AfterEach
@@ -261,6 +267,34 @@ class GenerationRegistryTests {
         joinedTooLate.subscribe();
 
         assertThat(watch(request("u2", "s2", "질문")).received).containsExactly("거절 TOTAL_LIMIT");
+    }
+
+    @Test
+    @DisplayName("요청을 어떻게 처리했는지와 생성 중인 답변 수를 지표로 남긴다")
+    void recordsMetrics() {
+        this.registry = registry(2, 1);
+        watch(REQUEST); // 생성
+        watch(REQUEST); // 이어 붙임
+        watch(request("u1", "s2", "질문")); // 사용자 한도
+        watch(request("u2", "s1", "질문")); // 생성
+        watch(request("u3", "s1", "질문")); // 전체 한도
+
+        assertThat(requests("started")).isEqualTo(2);
+        assertThat(requests("joined")).isEqualTo(1);
+        assertThat(requests("user_limit")).isEqualTo(1);
+        assertThat(requests("total_limit")).isEqualTo(1);
+        assertThat(this.meters.get("generation.active").gauge().value()).isEqualTo(2);
+
+        this.hermesCalls.get(0).complete();
+        assertThat(this.meters.get("generation.active").gauge().value()).isEqualTo(1);
+    }
+
+    private double requests(String result) {
+        return this.meters
+                .get("generation.requests")
+                .tag("result", result)
+                .counter()
+                .count();
     }
 
     private void emit(int call, String text) {

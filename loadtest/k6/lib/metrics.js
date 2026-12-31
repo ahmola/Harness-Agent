@@ -22,7 +22,7 @@ export const Outcome = { SUCCESS: 'success', ERROR: 'error', TIMEOUT: 'timeout',
 const K6_REQUEST_TIMEOUT = 1050;                         // k6 오류 코드: 요청 타임아웃
 
 // 과부하 방지로 거절했다는 응답. 고장이 아니므로 실패와 따로 셈
-//   503: 전체 동시 요청 제한 (게이트웨이) · 429: 사용자별 제한 · 409: 같은 세션의 요청이 처리 중
+//   503: 전체 제한 (게이트웨이 또는 백엔드) · 429: 사용자별 제한 · 409: 같은 세션의 요청이 처리 중
 const REJECT_STATUS = [503, 429, 409];
 
 // Hermes는 스트리밍 중 실패해도 HTTP 200을 반환하고, 실패는 본문의 finish_reason: "error"로만 알림

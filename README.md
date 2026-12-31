@@ -23,6 +23,7 @@ flowchart LR
     subgraph SV[테스트 대상: LLM 서비스]
         F[Web GUI]
         A[API Gateway<br/>Caddy]
+        B[Backend<br/>Spring WebFlux]
         H[Hermes Agent<br/>Orchestration]
         M[MCP Server]
         O[Ollama<br/>Runtime]
@@ -35,12 +36,13 @@ flowchart LR
     end
     L[Langfuse<br/>선택 실행]
 
-    K --> A --> H --> O
+    K --> A --> B --> H --> O
     W --> F --> A
     W -. 결과 .-> PG --> P
     H --> M
     K -. 결과 .-> P
     A -. /metrics .-> P
+    B -. 생성·이어 붙임·거절 수 .-> P
     C -. 컨테이너 지표 .-> P
     P --> G
     H -. 요청 단계별 trace .-> L
@@ -51,7 +53,8 @@ flowchart LR
 | **부하 생성** | k6 | 동시 사용자를 단계적으로 늘리며 스트리밍 요청 |
 | **체감 측정** | Playwright | 실제 브라우저로 채팅 화면 사용. 부하는 만들지 않고 소수로 체감 속도만 측정 |
 | **테스트 대상** | Web GUI | 채팅 화면. 전송·첫 글자 표시·완료 시점을 Performance mark로 기록 (구현 예정, 화면 파일은 게이트웨이가 제공) |
-| | API Gateway (Caddy) | 클라이언트의 진입점. 키 확인·교체(Hermes 키는 게이트웨이에만 둠), 스트리밍 중계, 과부하 방지(전체 동시 요청 제한), 요청 지표. 서비스 로직은 두지 않음 |
+| | API Gateway (Caddy) | 클라이언트의 진입점. 키 확인·교체(클라이언트는 Hermes 키를 모름), 스트리밍 중계, 요청 지표. 백엔드 없이 비교할 때는 전체 동시 요청 제한도 맡음. 서비스 로직은 두지 않음 |
+| | Backend (Spring WebFlux) | 답변 생성 관리. 다시 보낸 요청을 진행 중인 답변에 이어 붙이고, 사용자별·전체 생성 수를 제한 ([back-end/README.md](back-end/README.md)) |
 | | Hermes Agent | 에이전트 루프, 도구 호출. OpenAI 호환 API |
 | | MCP Server | 도구 호출이 섞인 실제 에이전트 부하 재현 |
 | | Ollama | 로컬 모델 서빙 (`qwen3:4b` 2507 instruct, GPU 없이 CPU로 동작) |
@@ -79,7 +82,7 @@ flowchart LR
 | 실패율 | 대기열 초과, 스트림 내 실패 포함 | k6 |
 | **굿풋** | 타임아웃 안에 끝난 성공 요청. 처리량은 같아도 부하 조절로 달라짐 | k6 |
 | 타임아웃 비율 | 사용자가 기다리다 포기한 요청 비율. 사용자 유형별로 나눠 봄 | k6 |
-| 거절률 | 동시 요청 제한으로 503을 받은 비율 | Gateway |
+| 거절률 | 바로 거절된 비율. 503(전체 제한), 429(사용자별 제한) | Gateway |
 | **체감 TTFT** | 전송 → 첫 글자가 **화면에 보일 때까지** | Playwright |
 | **체감 완료 시간** | 전송 → 답변이 모두 그려질 때까지 | Playwright |
 | 자원 사용 | CPU, 메모리, GPU 사용률 | cAdvisor, DCGM exporter |
@@ -100,7 +103,8 @@ flowchart LR
 |---|---|---|
 | 구간별 비용 | 대상: Ollama 직접 / Hermes 경유 / 게이트웨이 경유 (`LOADTEST_TARGET`) | 오케스트레이션·게이트웨이 계층이 각각 더하는 지연 |
 | 동시 처리 수 | `OLLAMA_NUM_PARALLEL` | TTFT와 처리량의 트레이드오프 (KV 캐시가 슬롯 수만큼 늘어 메모리도 함께 확인) |
-| 동시 요청 제한 | `GATEWAY_MAX_CONCURRENT` (0 = 개선 전, auto = 개선 후) | 넘치는 요청을 기다리게 하지 않고 바로 거절(503)했을 때 받은 요청의 응답 시간이 안정되는지, 거절률은 얼마인지 |
+| 동시 요청 제한 | `CHAT_UPSTREAM=hermes`에서 `GATEWAY_MAX_CONCURRENT` (0 = 개선 전, auto = 개선 후) | 넘치는 요청을 기다리게 하지 않고 바로 거절(503)했을 때 받은 요청의 응답 시간이 안정되는지, 거절률은 얼마인지 |
+| 답변 생성 관리 | `CHAT_UPSTREAM` (hermes = 게이트웨이만, backend = 백엔드 추가) | 한 사용자의 독점(`hog`)과 다시 보낸 요청의 중복 생성(`resubmit`)이 줄어드는지 |
 | 콜드 스타트 | `OLLAMA_KEEP_ALIVE` | 모델 재적재로 생기는 첫 요청 지연 |
 | 컨텍스트 길이 | `OLLAMA_CONTEXT_LENGTH` | 메모리 사용과 속도 변화 |
 | KV 캐시 정밀도 | `OLLAMA_KV_CACHE_TYPE` (f16 / q8_0 / q4_0) | 메모리 절감과 속도·품질 변화 |

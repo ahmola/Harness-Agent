@@ -81,11 +81,19 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 
 타임아웃이 되면 k6가 연결을 끊습니다. 실제 사용자가 기다리다 떠나는 것과 같습니다. **타임아웃 안에 끝난 성공 요청이 굿풋**입니다. 동시 처리 수가 정한 처리량은 부하 조절로 늘지 않지만, 굿풋은 늘어날 수 있습니다.
 
-## 전후 비교: 게이트웨이 동시 요청 제한
+## 전후 비교
 
-1. 첫 결과 파일의 `기준 응답 시간`을 `.env`의 `LOADTEST_BASELINE_SECONDS`에 고정합니다(전후가 같은 타임아웃을 쓰도록).
-2. `.env`의 `GATEWAY_MAX_CONCURRENT=0`(개선 전)으로 `docker compose up -d --force-recreate gateway` 후 시나리오를 실행합니다.
-3. `GATEWAY_MAX_CONCURRENT=auto`(개선 후)로 바꿔 같은 과정을 반복합니다.
+`.env`의 두 값으로 세 상태를 만들어, 같은 환경에서 비교합니다.
+
+| 상태 | `CHAT_UPSTREAM` | `GATEWAY_MAX_CONCURRENT` | 볼 시나리오 |
+|---|---|---|---|
+| 1. 개선 전 | `hermes` | `0` | 전부 |
+| 2. 게이트웨이만 | `hermes` | `auto` | `basic`(1과 비교) |
+| 3. 백엔드 추가 | `backend` | `auto` | `resubmit`, `hog`(2와 비교) |
+
+1. 첫 결과 파일의 `기준 응답 시간`을 `.env`의 `LOADTEST_BASELINE_SECONDS`에 고정합니다(모두 같은 타임아웃을 쓰도록).
+2. `.env`의 두 값을 바꾸고 `docker compose up -d gateway`로 반영합니다. 어느 상태인지는 `docker compose logs gateway` 첫 두 줄에서 확인합니다.
+3. 상태마다 같은 시나리오를 실행합니다. 상태는 결과 파일 이름에 남습니다.
 
 ## 측정 지표
 
@@ -95,7 +103,7 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 |---|---|
 | `llm_success` | 성공 = **굿풋**. 타임아웃 안에 정상 응답을 끝까지 받은 요청 |
 | `llm_timeouts` | 타임아웃: 사용자가 기다리다 포기 (k6가 연결을 끊음) |
-| `llm_rejected` | 처리하지 않고 바로 거절된 요청: 503(게이트웨이의 전체 동시 요청 제한), 429(사용자별 제한), 409(같은 세션 처리 중). 고장이 아니라 과부하 방지이므로 실패와 따로 셈. 거절되면 4~6초 뒤(`Retry-After: 5` 안팎), 답을 받으면 5~10초 뒤(답을 읽는 시간) 다음 질문을 보냄 |
+| `llm_rejected` | 처리하지 않고 바로 거절된 요청: 503(전체 제한), 429(백엔드의 사용자별 제한), 409(같은 세션 처리 중). 고장이 아니라 과부하 방지이므로 실패와 따로 셈. 거절되면 4~6초 뒤(`Retry-After: 5` 안팎), 답을 받으면 5~10초 뒤(답을 읽는 시간) 다음 질문을 보냄 |
 | `llm_errors` | 실패 (HTTP 오류 + 스트림 안의 실패) |
 | `llm_requests` | 응답을 끝까지 받은 요청 (성공 + 실패). 초당 값 = 처리량 |
 | `llm_duration` | 요청 → 응답 완료 (대기열 대기 포함). 성공한 요청만 |
@@ -110,8 +118,8 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 k6 실행 결과는 화면에 출력되면서 `loadtest/results/`에 텍스트로 저장됩니다(git 제외).
 
 ```
-loadtest/results/20261230-010956_gateway_basic_np1_max0.txt    # k6 요약. <UTC 시각>_<대상>_<시나리오>_np<OLLAMA_NUM_PARALLEL>_max<GATEWAY_MAX_CONCURRENT>.txt
-loadtest/results/20261230-010956_gateway_basic_np1_max0.json   # 테스트 구간의 Grafana 대시보드 데이터
+loadtest/results/20261230-010956_gateway_basic_np1_max0_hermes.txt    # k6 요약. <UTC 시각>_<대상>_<시나리오>_np<OLLAMA_NUM_PARALLEL>_max<GATEWAY_MAX_CONCURRENT>_<CHAT_UPSTREAM>.txt
+loadtest/results/20261230-010956_gateway_basic_np1_max0_hermes.json   # 테스트 구간의 Grafana 대시보드 데이터
 ```
 
 파일 맨 위에 대상, 모델, 시나리오, 타임아웃 배수, 실험 변수(`.env` 기준)를 기록하고, 측정한 기준 응답 시간과 타임아웃은 그 아래 로그에 남겨서 실험끼리 비교할 수 있습니다. 매초 찍히는 진행 표시는 마지막 것만 남깁니다. 결과 폴더에 쓸 수 없으면 테스트는 그대로 돌고 화면에만 출력합니다. 이때는 `.env`의 `HERMES_UID`/`HERMES_GID`가 `id -u`/`id -g`와 같은지 확인합니다.

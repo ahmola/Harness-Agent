@@ -40,6 +40,11 @@ public class GenerationLimiter {
         return new Slot(user);
     }
 
+    /** 지금 생성 중인 답변 수 */
+    synchronized int active() {
+        return this.total;
+    }
+
     private synchronized void release(String user) {
         this.total--;
         // 0이 되면 지움: 다녀간 사용자가 메모리에 계속 쌓이지 않게

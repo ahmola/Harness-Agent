@@ -17,7 +17,7 @@ export const NORMAL_START_DELAY = RESUBMIT_DELAY + 2;       // resubmit·hog에�
 export const RUN_ID = Date.now();                          // 실행마다 달라서 이전 테스트의 세션과 겹치지 않음
 
 // 요청을 보낼 곳
-//   gateway: k6 → Gateway → Hermes → Ollama (실제 서비스 경로)
+//   gateway: k6 → Gateway → Backend → Hermes → Ollama (실제 서비스 경로. CHAT_UPSTREAM=hermes면 Backend를 거치지 않음)
 //   hermes : k6 → Hermes → Ollama
 //   ollama : k6 → Ollama (기준선, 하네스 오버헤드 비교용)
 const ENDPOINTS = {

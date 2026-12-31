@@ -1,10 +1,10 @@
 #!/bin/sh
 # k6를 실행하고 결과를 loadtest/results/ 에 저장 (화면에도 그대로 출력)
-#   <UTC 시각>_<대상>_<시나리오>_np<OLLAMA_NUM_PARALLEL>_max<GATEWAY_MAX_CONCURRENT>.txt  : k6 요약 (진행 표시는 시나리오별 마지막 줄만)
+#   <UTC 시각>_<대상>_<시나리오>_np<OLLAMA_NUM_PARALLEL>_max<GATEWAY_MAX_CONCURRENT>_<CHAT_UPSTREAM>.txt  : k6 요약 (진행 표시는 시나리오별 마지막 줄만)
 #   같은 이름의 .json                                         : 테스트 구간의 Grafana 대시보드 데이터
 set -o pipefail
 
-NAME="$(date -u +%Y%m%d-%H%M%S)_${TARGET:-gateway}_${SCENARIO:-basic}_np${OLLAMA_NUM_PARALLEL:-x}_max${GATEWAY_MAX_CONCURRENT:-x}"
+NAME="$(date -u +%Y%m%d-%H%M%S)_${TARGET:-gateway}_${SCENARIO:-basic}_np${OLLAMA_NUM_PARALLEL:-x}_max${GATEWAY_MAX_CONCURRENT:-x}_${CHAT_UPSTREAM:-x}"
 TXT="/results/${NAME}.txt"
 JSON="/results/${NAME}.json"
 
@@ -17,7 +17,8 @@ write_header() {
        "(기준값: ${LOADTEST_BASELINE_SECONDS:-시작 전 측정, 아래 로그 참고})"
   echo "# 실험 변수(.env 기준): OLLAMA_NUM_PARALLEL=${OLLAMA_NUM_PARALLEL} OLLAMA_CONTEXT_LENGTH=${OLLAMA_CONTEXT_LENGTH}" \
        "OLLAMA_KV_CACHE_TYPE=${OLLAMA_KV_CACHE_TYPE} OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE}" \
-       "GATEWAY_MAX_CONCURRENT=${GATEWAY_MAX_CONCURRENT}"
+       "GATEWAY_MAX_CONCURRENT=${GATEWAY_MAX_CONCURRENT}" "CHAT_UPSTREAM=${CHAT_UPSTREAM}" \
+       "MAX_GENERATIONS=${MAX_GENERATIONS}" "MAX_GENERATIONS_PER_USER=${MAX_GENERATIONS_PER_USER}" "RECONNECT_GRACE=${RECONNECT_GRACE}"
   echo
 }
 

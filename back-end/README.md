@@ -10,7 +10,7 @@ Stack: Java 21 · Spring Boot 4.2.1 (WebFlux, WebClient) · Gradle
 
 | 문제 | k6 시나리오 | 맡는 곳 |
 |---|---|---|
-| 사용자가 몰려 대기가 끝없이 길어짐 | `basic` | Caddy (4단계 연결 후에는 백엔드가 이어받음, [이유](#생성-수-제한)) |
+| 사용자가 몰려 대기가 끝없이 길어짐 | `basic` | Caddy. 백엔드를 거칠 때는 백엔드 ([이유](#생성-수-제한)) |
 | 기다리다 다시 보내면 같은 답변을 또 생성함 | `resubmit` | 백엔드 |
 | 한 사용자가 여러 탭으로 모델을 독점함 | `hog` | 백엔드 |
 
@@ -25,7 +25,7 @@ Hermes에도 진행 중인 실행에 다시 붙는 `/v1/runs` API가 있습니�
 | 1 | 스트리밍 중계, 연결이 끊기면 Hermes 요청도 취소 | 완료 |
 | 2 | 진행 중인 답변에 이어 붙이기, 연결이 끊긴 뒤 잠시 유지 | 완료 |
 | 3 | 사용자별(429)·전체(503) 생성 수 제한 | 완료 |
-| 4 | Docker Compose·Caddy·지표 연결 | 예정 |
+| 4 | Docker Compose·Caddy·지표 연결 | 완료 |
 | 5 | k6 전후 비교 | 예정 |
 
 ## 왜 WebFlux인가
@@ -66,7 +66,7 @@ Hermes에도 진행 중인 실행에 다시 붙는 `/v1/runs` API가 있습니�
 
 둘 다 `0`이면 제한하지 않습니다.
 
-- **연결이 아니라 생성을 셉니다.** 이어 붙인 요청은 모델을 더 쓰지 않으므로 세지 않습니다. 연결 수만 세는 Caddy의 제한은 이것까지 거절하므로, 전체 제한도 여기서 맡습니다.
+- **연결이 아니라 생성을 셉니다.** 이어 붙인 요청은 모델을 더 쓰지 않으므로 세지 않습니다. 연결 수만 세는 Caddy의 제한은 이것까지 거절하므로, 전체 제한도 여기서 맡고 Caddy의 제한은 끕니다(`GATEWAY_MAX_CONCURRENT=auto`일 때 자동).
 - 확인과 자리 확보는 락 하나 안에서 함께 합니다. 자리는 완료·실패·취소 중 무엇으로 끝나든 돌려줍니다.
 - 연결을 끊고 떠난 답변도 유예 시간 동안은 생성 중이므로 자리를 차지합니다. 새로고침한 뒤 **다른** 질문을 바로 보내면 그동안 429를 받을 수 있습니다.
 - `X-User-Id`가 없는 요청은 모두 한 사용자로 셉니다. 이 값을 검증하지는 않으므로, 바꿔 보내면 사용자별 제한을 피할 수 있습니다(로그인이 생기면 해결).
@@ -78,12 +78,22 @@ Hermes에도 진행 중인 실행에 다시 붙는 `/v1/runs` API가 있습니�
 | `chat/ChatController` | 요청을 받고 응답 조각을 그대로 흘려보냄. 본문은 해석하지 않음 |
 | `generation/GenerationRegistry` | 생성 중인 답변 목록. 새로 생성할지 이어 붙일지 결정 |
 | `generation/GenerationLimiter` | 생성 중인 답변 수를 전체와 사용자별로 세고 한도를 넘으면 거절 |
+| `generation/GenerationMetrics` | 요청 처리 결과와 생성 중인 답변 수를 지표로 남김 |
 | `generation/Generation` | 답변 1개를 여러 연결이 나눠 보게 함. 모두 떠나면 유예 시간 뒤 취소 |
 | `chat/ChatExceptionHandler` | 거절과 오류를 OpenAI 형식으로 바꿈 (429, 503, Hermes에 연결할 수 없으면 502) |
 | `hermes/HermesClient` | Hermes를 비동기로 호출. 구독이 취소되면 Hermes 연결도 끊음 |
 | `BackendProperties` | 설정값 (`application.yaml`의 `backend`) |
 
-클라이언트의 키는 Hermes로 넘기지 않고 `HERMES_API_KEY`로 바꿉니다. 이 서비스는 키를 검사하지 않으므로 게이트웨이 뒤에서만 사용합니다.
+클라이언트의 키는 Hermes로 넘기지 않고 `HERMES_API_KEY`로 바꿉니다. 이 서비스는 키를 검사하지 않으므로 게이트웨이 뒤에서만 사용합니다. `compose.yaml`에서도 포트를 열지 않습니다.
+
+## 지표
+
+`/actuator/prometheus`로 내보내고 Grafana의 "백엔드 (답변 생성)" 행에서 봅니다. 토큰 같은 모델 지표는 다루지 않습니다.
+
+| 지표 | 내용 |
+|---|---|
+| `generation_requests_total{result}` | 채팅 요청 처리 결과. `started`(새로 생성), `joined`(이어 붙임), `user_limit`(429), `total_limit`(503) |
+| `generation_active` | 지금 생성 중인 답변 수. 연결이 끊겨 유예 중인 답변도 포함 |
 
 ## 실행
 
@@ -92,16 +102,16 @@ Hermes에도 진행 중인 실행에 다시 붙는 `/v1/runs` API가 있습니�
 HERMES_API_KEY=<.env의 값> ./gradlew bootRun
 ```
 
-Docker로 실행할 때는 JDK와 Gradle을 설치할 필요가 없습니다. Hermes 컨테이너가 떠 있는 상태에서 실행합니다.
+전체 구성으로 실행할 때는 저장소 루트에서 Docker Compose를 씁니다. JDK와 Gradle을 설치할 필요가 없습니다.
 
 ```bash
-docker build -t harness-backend back-end
-docker run --rm --network harness-agent -e HERMES_URL=http://hermes:8642 -e HERMES_API_KEY=<.env의 값> harness-backend
+docker compose up -d --build
 ```
 
 이미지는 Java 21 slim JRE(`liberica-runtime-container:jre-21-slim-glibc`)에 애플리케이션만 담고, root가 아닌 사용자로 실행합니다.
 
-Hermes 주소는 `HERMES_URL`로 바꿉니다(기본 `http://localhost:8642`). 
+Hermes 주소는 `HERMES_URL`로 바꿉니다(기본 `http://localhost:8642`).
+
 ## 테스트
 
 `src/test/java/com/harness/backend` 아래에서 패키지로 나눕니다.

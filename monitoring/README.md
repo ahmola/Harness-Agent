@@ -27,7 +27,8 @@ k6보다 먼저 띄워야 결과가 Grafana에 남습니다. 꺼져 있으면 k6
 |---|---|
 | k6 | 요청 수, 오류 수, 응답 시간, 입력·출력 토큰 |
 | Playwright | 체감 TTFT, 체감 완료 시간 |
-| gateway | Caddy 지표 포트(9180): 응답 코드별 요청 수(503 = 동시 요청 제한으로 거절), 처리 중 요청 수 |
+| gateway | Caddy 지표 포트(9180): 응답 코드별 요청 수(503 = 전체 제한, 429 = 사용자별 제한), 처리 중 요청 수 |
+| backend | `/actuator/prometheus`: 채팅 요청 처리 결과(새로 생성·이어 붙임·거절), 생성 중인 답변 수, JVM |
 | cAdvisor | Ollama·Hermes 컨테이너 CPU·메모리 |
 | DCGM exporter | GPU 사용률·메모리 (선택) |
 
@@ -43,7 +44,8 @@ k6보다 먼저 띄워야 결과가 Grafana에 남습니다. 꺼져 있으면 k6
 | 추이 | 응답 시간 평균/p95, 출력 토큰 처리량 (`target`별: gateway / hermes / ollama) | k6 |
 | 요청 결과와 사용자 유형 | 결과별 요청 수(성공=굿풋, 타임아웃, 거절, 실패), 사용자 유형별 p95 응답 시간과 타임아웃 비율 | k6 |
 | 게이트웨이 (Caddy) | 응답 코드별 요청 수(분당), 처리 중 요청 수, 거절률 | 게이트웨이 |
-| 자원 사용 | Ollama·Hermes·Gateway 컨테이너 CPU·메모리 | cAdvisor |
+| 백엔드 (답변 생성) | 채팅 요청 처리 결과(분당), 생성 중인 답변 수. `CHAT_UPSTREAM=hermes`면 비어 있음 | 백엔드 |
+| 자원 사용 | Ollama·Hermes·Backend·Gateway 컨테이너 CPU·메모리 | cAdvisor |
 | 사용자 체감 지연 (접혀 있음) | 체감 TTFT, 체감 완료 시간 | Playwright (실행했을 때만) |
 
 뺀 것: GPU(GPU 없이 동작), 첫 바이트까지 시간(Hermes가 빈 청크를 먼저 보내 의미 없음)
