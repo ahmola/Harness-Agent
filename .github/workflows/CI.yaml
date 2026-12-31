@@ -1,1 +1,51 @@
+name: CI
 
+on:
+  pull_request:
+    paths: ["back-end/**", ".github/workflows/CI.yaml"]
+  push:
+    branches: [main]
+    paths: ["back-end/**", ".github/workflows/CI.yaml"]
+
+permissions:
+  contents: read
+
+# 같은 브랜치에 새로 푸시하면 이전 실행은 취소
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  back-end:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: back-end
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v5     # Gradle 의존성 캐시
+
+      # 빨리 끝나는 검사부터. 실패하면 뒤는 실행하지 않음
+      - name: 코드 형식 (Spotless)
+        run: ./gradlew spotlessCheck
+      - name: 버그 검사 (SpotBugs)
+        run: ./gradlew spotbugsMain
+      - name: 단위 테스트
+        run: ./gradlew test
+      - name: 통합 테스트
+        run: ./gradlew integrationTest
+      - name: Docker 이미지 빌드
+        run: docker build -t harness-backend .
+      # E2E는 실제 Hermes와 모델이 필요해 여기서 실행하지 않음
+
+      - name: 실패 보고서 저장
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: back-end-reports
+          path: back-end/build/reports

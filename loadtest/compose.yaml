@@ -1,5 +1,5 @@
 # 부하 생성과 체감 지연 측정. docker compose up 에는 포함되지 않고, 필요할 때만 실행
-#   실행하면 Ollama(모델 등록) → Hermes → Gateway 순서로 준비될 때까지 기다린 뒤 시작
+#   실행하면 Ollama(모델 등록) → Hermes → Backend → Gateway 순서로 준비될 때까지 기다린 뒤 시작
 #   smoke      : 단일 요청 점검. 같은 질문을 Ollama 직접 / Hermes 경유 / Gateway 경유로 보내 구간별 TTFT 비교
 #     docker compose run --rm smoke
 #   k6         : 서버 부하 (가상 사용자 다수)
@@ -56,6 +56,10 @@ services:
       OLLAMA_KV_CACHE_TYPE: ${OLLAMA_KV_CACHE_TYPE}
       OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE}
       GATEWAY_MAX_CONCURRENT: ${GATEWAY_MAX_CONCURRENT:-auto}
+      CHAT_UPSTREAM: ${CHAT_UPSTREAM:-backend}
+      MAX_GENERATIONS: ${MAX_GENERATIONS:-auto}
+      MAX_GENERATIONS_PER_USER: ${MAX_GENERATIONS_PER_USER:-1}
+      RECONNECT_GRACE: ${RECONNECT_GRACE:-10s}
       # 결과를 Prometheus로 전송 → Grafana에서 확인
       K6_OUT: experimental-prometheus-rw
       K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write

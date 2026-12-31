@@ -1,0 +1,87 @@
+plugins {
+	id 'java'
+	id 'org.springframework.boot' version '4.2.1'
+	id 'io.spring.dependency-management' version '1.1.7'
+	id 'com.diffplug.spotless' version '8.12.0'
+	id 'com.github.spotbugs' version '6.5.15'
+}
+
+group = 'com.harness'
+version = '0.0.1-SNAPSHOT'
+description = 'LLM answer generation control'
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(21)
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	implementation 'org.springframework.boot:spring-boot-starter-actuator'
+	implementation 'org.springframework.boot:spring-boot-starter-webclient'
+	implementation 'org.springframework.boot:spring-boot-starter-webflux'
+	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
+	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
+	testImplementation 'org.springframework.boot:spring-boot-starter-webflux-test'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// 테스트는 패키지로 나누고, 단계마다 따로 실행 (com.harness.backend.unit | integration | e2e)
+tasks.withType(Test).configureEach {
+	useJUnitPlatform()
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+}
+
+tasks.named('test') {
+	description = '단위: 클래스 하나의 판단. 서버를 띄우지 않음'
+	include 'com/harness/backend/unit/**'
+}
+
+tasks.register('integrationTest', Test) {
+	description = '통합: 서버를 띄우고 가짜 Hermes와 실제 HTTP로 확인'
+	group = 'verification'
+	include 'com/harness/backend/integration/**'
+	shouldRunAfter 'test'
+}
+
+// 느리고 환경이 필요하므로 build에는 넣지 않음
+tasks.register('e2eTest', Test) {
+	description = 'E2E: 실행 중인 실제 Hermes와 모델까지 확인 (HERMES_API_KEY 필요)'
+	group = 'verification'
+	include 'com/harness/backend/e2e/**'
+	outputs.upToDateWhen { false }     // 코드가 같아도 외부 환경이 바뀌므로 매번 실행
+}
+
+tasks.named('check') {
+	dependsOn 'integrationTest'
+}
+
+// 정적 검사
+//   Spotless : 코드 형식. ./gradlew spotlessApply 로 자동 수정
+//   SpotBugs : 버그 가능성. 테스트 코드는 검사하지 않음
+spotless {
+	java {
+		palantirJavaFormat('2.103.0')
+		removeUnusedImports()
+	}
+}
+
+spotbugs {
+	effort = com.github.spotbugs.snom.Effort.MAX
+	excludeFilter = file('config/spotbugs/exclude.xml')
+}
+
+tasks.named('spotbugsMain') {
+	reports {
+		create('html') { required = true }
+	}
+}
+
+tasks.named('spotbugsTest') {
+	enabled = false
+}

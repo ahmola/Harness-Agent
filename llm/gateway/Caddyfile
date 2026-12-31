@@ -1,7 +1,9 @@
 # API 게이트웨이 (Caddy). 클라이언트(k6, 화면)의 진입점
-#   - 클라이언트 키(GATEWAY_API_KEY) 확인 → Hermes 키(HERMES_API_KEY)로 바꿔 전달 (Hermes 키는 게이트웨이에만 둠)
+#   - 클라이언트 키(GATEWAY_API_KEY) 확인 → Hermes 키(HERMES_API_KEY)로 바꿔 전달 (클라이언트는 Hermes 키를 모름)
+#   - 채팅은 백엔드로, 그 밖의 요청은 Hermes로 바로 보냄 (CHAT_UPSTREAM=hermes면 채팅도 Hermes로)
 #   - 스트리밍(SSE) 응답을 버퍼링 없이 바로 전달
 #   - 과부하 방지: 채팅 요청이 GATEWAY_MAX_CONCURRENT건 처리 중이면 새 요청은 기다리지 않고 바로 503
+#     (백엔드를 거칠 때는 백엔드가 생성 수로 제한하므로 꺼 둠)
 #   - Prometheus 지표: 9180 포트 (요청 수·응답 코드·처리 중 요청 수·응답 시간)
 # {$VAR}는 시작할 때 환경 변수로 바뀜 → .env를 바꾸면 docker compose up -d --force-recreate gateway
 {
@@ -29,12 +31,12 @@
 		header Authorization "Bearer {$GATEWAY_API_KEY}"
 	}
 	handle @chat {
-		reverse_proxy hermes:8642 {
+		reverse_proxy {$CHAT_ADDRESS} {
 			import hermes
 
-			# Hermes에서 처리 중인 요청이 이 수에 닿으면 Hermes를 "꽉 참"으로 보고,
+			# 처리 중인 요청이 이 수에 닿으면 보낼 곳을 "꽉 참"으로 보고,
 			# 다른 대상이 없으므로 기다리지 않고(lb_try_duration 0) 바로 503 (0 = 제한 없음)
-			#   auto는 compose.yaml에서 숫자로 바뀌어 들어옴
+			#   보낼 주소와 auto의 값은 compose.yaml에서 정해져 들어옴
 			unhealthy_request_count {$GATEWAY_MAX_CONCURRENT}
 			lb_try_duration 0
 		}

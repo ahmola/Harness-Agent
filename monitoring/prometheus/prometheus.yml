@@ -10,6 +10,11 @@ scrape_configs:
     static_configs:
       - targets: ["gateway:9180"]
 
+  - job_name: backend          # 백엔드: 새로 생성·이어 붙임·거절 수, 생성 중인 답변 수
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["backend:8080"]
+
   - job_name: pushgateway      # Playwright 브라우저 체감 지연
     honor_labels: true         # 보낸 쪽의 job·scenario 라벨 유지
     static_configs:

@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: backend
+  http:
+    codecs:
+      max-in-memory-size: 10MB     # 요청 본문 상한. 긴 대화도 받도록 Hermes의 상한(10MB)에 맞춤
+    clients:
+      connect-timeout: 5s          # 응답 대기 시간에는 제한을 두지 않음 (모델이 답을 시작하기까지 수십 초 걸릴 수 있음)
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, prometheus   # 게이트웨이는 채팅 경로만 넘기므로 밖에서는 보이지 않음
+
+backend:
+  reconnect-grace: ${RECONNECT_GRACE:10s}   # 보던 사람이 모두 떠난 답변을 취소하지 않고 기다리는 시간 (새로고침 대비)
+  limits:                          # 동시에 생성할 수 있는 답변 수. 0 = 제한 없음
+    total: ${MAX_GENERATIONS:auto}             # 넘으면 503. auto = 모델의 동시 처리 수 × 2
+    per-user: ${MAX_GENERATIONS_PER_USER:1}    # 넘으면 429
+    model-parallel: ${OLLAMA_NUM_PARALLEL:1}   # auto 계산에 사용
+  hermes:
+    url: ${HERMES_URL:http://localhost:8642}
+    api-key: ${HERMES_API_KEY:}    # 없으면 시작하지 않음
