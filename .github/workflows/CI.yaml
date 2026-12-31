@@ -39,6 +39,8 @@ jobs:
         run: ./gradlew test
       - name: 통합 테스트
         run: ./gradlew integrationTest
+      - name: Docker 이미지 빌드
+        run: docker build -t harness-backend .
       # E2E는 실제 Hermes와 모델이 필요해 여기서 실행하지 않음
 
       - name: 실패 보고서 저장

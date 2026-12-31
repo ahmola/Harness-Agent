@@ -92,6 +92,15 @@ Hermes에도 진행 중인 실행에 다시 붙는 `/v1/runs` API가 있습니�
 HERMES_API_KEY=<.env의 값> ./gradlew bootRun
 ```
 
+Docker로 실행할 때는 JDK와 Gradle을 설치할 필요가 없습니다. Hermes 컨테이너가 떠 있는 상태에서 실행합니다.
+
+```bash
+docker build -t harness-backend back-end
+docker run --rm --network harness-agent -e HERMES_URL=http://hermes:8642 -e HERMES_API_KEY=<.env의 값> harness-backend
+```
+
+이미지는 `debian:trixie-slim`에 JRE와 애플리케이션만 담고, root가 아닌 사용자로 실행합니다.
+
 Hermes 주소는 `HERMES_URL`로 바꿉니다(기본 `http://localhost:8642`). 
 ## 테스트
 
@@ -114,4 +123,4 @@ Hermes 주소는 `HERMES_URL`로 바꿉니다(기본 `http://localhost:8642`).
 
 문제가 아니라고 판단한 SpotBugs 경고는 이유와 함께 `config/spotbugs/exclude.xml`에 적습니다.
 
-PR과 main 푸시에서 GitHub Actions(`.github/workflows/CI.yaml`)가 형식 → 버그 검사 → 단위 → 통합 순서로 실행합니다.
+PR과 main 푸시에서 GitHub Actions(`.github/workflows/CI.yaml`)가 형식 → 버그 검사 → 단위 → 통합 순서로 실행하고, 마지막에 Docker 이미지가 빌드되는지 확인합니다.

@@ -15,4 +15,4 @@ backend:
     model-parallel: ${OLLAMA_NUM_PARALLEL:1}   # auto 계산에 사용
   hermes:
     url: ${HERMES_URL:http://localhost:8642}
-    api-key: ${HERMES_API_KEY}     # 없으면 시작하지 않음
+    api-key: ${HERMES_API_KEY:}    # 없으면 시작하지 않음

@@ -23,5 +23,13 @@ public record BackendProperties(Duration reconnectGrace, Limits limits, Hermes h
         }
     }
 
-    public record Hermes(String url, String apiKey) {}
+    public record Hermes(String url, String apiKey) {
+
+        /** 키 없이 떠서 요청마다 인증 오류를 내기보다 시작할 때 바로 실패함 */
+        public Hermes {
+            if (apiKey == null || apiKey.isBlank()) {
+                throw new IllegalArgumentException("HERMES_API_KEY is required");
+            }
+        }
+    }
 }
