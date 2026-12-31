@@ -1,4 +1,4 @@
-package com.harness.backend.chat;
+package com.harness.backend.integration.chat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

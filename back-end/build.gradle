@@ -18,21 +18,6 @@ repositories {
 	mavenCentral()
 }
 
-// 테스트는 세 단계로 나눔 (단위 = 기본 test)
-//   integrationTest : 서버를 띄우고 가짜 Hermes와 실제 HTTP로 확인
-//   e2eTest         : 실행 중인 실제 Hermes·모델까지 확인. 느리고 환경이 필요하므로 build에는 넣지 않음
-sourceSets {
-	integrationTest
-	e2eTest
-}
-
-configurations {
-	integrationTestImplementation.extendsFrom testImplementation
-	integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
-	e2eTestImplementation.extendsFrom testImplementation
-	e2eTestRuntimeOnly.extendsFrom testRuntimeOnly
-}
-
 dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'org.springframework.boot:spring-boot-starter-webclient'
@@ -41,27 +26,32 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-webflux-test'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-	integrationTestImplementation sourceSets.main.output
-	e2eTestImplementation sourceSets.main.output
 }
 
+// 테스트는 패키지로 나누고, 단계마다 따로 실행 (com.harness.backend.unit | integration | e2e)
 tasks.withType(Test).configureEach {
 	useJUnitPlatform()
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+}
+
+tasks.named('test') {
+	description = '단위: 클래스 하나의 판단. 서버를 띄우지 않음'
+	include 'com/harness/backend/unit/**'
 }
 
 tasks.register('integrationTest', Test) {
-	description = '서버를 띄우고 가짜 Hermes와 실제 HTTP로 확인'
+	description = '통합: 서버를 띄우고 가짜 Hermes와 실제 HTTP로 확인'
 	group = 'verification'
-	testClassesDirs = sourceSets.integrationTest.output.classesDirs
-	classpath = sourceSets.integrationTest.runtimeClasspath
+	include 'com/harness/backend/integration/**'
 	shouldRunAfter 'test'
 }
 
+// 느리고 환경이 필요하므로 build에는 넣지 않음
 tasks.register('e2eTest', Test) {
-	description = '실행 중인 실제 Hermes와 모델까지 확인 (HERMES_API_KEY 필요)'
+	description = 'E2E: 실행 중인 실제 Hermes와 모델까지 확인 (HERMES_API_KEY 필요)'
 	group = 'verification'
-	testClassesDirs = sourceSets.e2eTest.output.classesDirs
-	classpath = sourceSets.e2eTest.runtimeClasspath
+	include 'com/harness/backend/e2e/**'
 	outputs.upToDateWhen { false }     // 코드가 같아도 외부 환경이 바뀌므로 매번 실행
 }
 

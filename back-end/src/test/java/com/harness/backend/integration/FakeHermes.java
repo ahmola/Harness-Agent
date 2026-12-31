@@ -1,4 +1,4 @@
-package com.harness.backend;
+package com.harness.backend.integration;
 
 import java.util.function.BiFunction;
 

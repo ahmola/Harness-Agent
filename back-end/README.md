@@ -78,10 +78,12 @@ HERMES_API_KEY=<.env의 값> ./gradlew bootRun
 Hermes 주소는 `HERMES_URL`로 바꿉니다(기본 `http://localhost:8642`). 
 ## 테스트
 
+`src/test/java/com/harness/backend` 아래에서 패키지로 나눕니다.
+
 | 구분 | 위치 | 확인하는 것 | 실행 |
 |---|---|---|---|
-| 단위 | `src/test` | 클래스 하나의 판단. 서버를 띄우지 않음 | `./gradlew test` |
-| 통합 | `src/integrationTest` | 서버를 띄우고 가짜 Hermes와 실제 HTTP로 통신. 조각 전달, 연결 끊김, 이어 붙이기, 오류 | `./gradlew integrationTest` |
-| E2E | `src/e2eTest` | 실제 Hermes와 모델까지 거친 답변 | `HERMES_API_KEY=<.env의 값> ./gradlew e2eTest` |
+| 단위 | `unit/` | 클래스 하나의 판단. 서버를 띄우지 않음 | `./gradlew test` |
+| 통합 | `integration/` | 서버를 띄우고 가짜 Hermes와 실제 HTTP로 통신. 조각 전달, 연결 끊김, 이어 붙이기, 오류 | `./gradlew integrationTest` |
+| E2E | `e2e/` | 실제 Hermes와 모델까지 거친 답변 | `HERMES_API_KEY=<.env의 값> ./gradlew e2eTest` |
 
 `./gradlew build`는 단위와 통합까지만 실행합니다. E2E는 먼저 `docker compose up -d`로 Hermes를 띄워야 하고, 모델 속도에 따라 수십 초 이상 걸립니다.

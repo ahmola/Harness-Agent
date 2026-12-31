@@ -1,9 +1,11 @@
-package com.harness.backend.hermes;
+package com.harness.backend.unit.hermes;
 
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.harness.backend.BackendProperties;
+import com.harness.backend.hermes.AnswerPart;
+import com.harness.backend.hermes.HermesClient;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;

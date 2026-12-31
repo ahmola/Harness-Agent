@@ -1,4 +1,4 @@
-package com.harness.backend.chat;
+package com.harness.backend.integration.chat;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -6,7 +6,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import com.harness.backend.FakeHermes;
+import com.harness.backend.integration.FakeHermes;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

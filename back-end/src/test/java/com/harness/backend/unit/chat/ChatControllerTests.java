@@ -1,5 +1,6 @@
-package com.harness.backend.chat;
+package com.harness.backend.unit.chat;
 
+import com.harness.backend.chat.ChatController;
 import com.harness.backend.generation.ChatRequest;
 import com.harness.backend.generation.GenerationRegistry;
 import com.harness.backend.hermes.AnswerPart;

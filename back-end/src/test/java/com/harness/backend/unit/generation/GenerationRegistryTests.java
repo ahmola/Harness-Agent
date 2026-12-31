@@ -1,10 +1,12 @@
-package com.harness.backend.generation;
+package com.harness.backend.unit.generation;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
 import com.harness.backend.BackendProperties;
+import com.harness.backend.generation.ChatRequest;
+import com.harness.backend.generation.GenerationRegistry;
 import com.harness.backend.hermes.AnswerPart;
 import com.harness.backend.hermes.HermesClient;
 import org.junit.jupiter.api.AfterEach;

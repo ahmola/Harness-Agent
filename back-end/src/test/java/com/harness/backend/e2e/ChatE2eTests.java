@@ -1,4 +1,4 @@
-package com.harness.backend;
+package com.harness.backend.e2e;
 
 import java.time.Duration;
 import java.util.List;

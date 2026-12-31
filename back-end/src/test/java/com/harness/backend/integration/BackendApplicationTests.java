@@ -1,4 +1,4 @@
-package com.harness.backend;
+package com.harness.backend.integration;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
