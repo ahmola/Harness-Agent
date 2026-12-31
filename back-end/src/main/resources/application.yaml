@@ -1,3 +1,13 @@
 spring:
   application:
     name: backend
+  http:
+    codecs:
+      max-in-memory-size: 10MB     # 요청 본문 상한. 긴 대화도 받도록 Hermes의 상한(10MB)에 맞춤
+    clients:
+      connect-timeout: 5s          # 응답 대기 시간에는 제한을 두지 않음 (모델이 답을 시작하기까지 수십 초 걸릴 수 있음)
+
+backend:
+  hermes:
+    url: ${HERMES_URL:http://localhost:8642}
+    api-key: ${HERMES_API_KEY}     # 없으면 시작하지 않음
