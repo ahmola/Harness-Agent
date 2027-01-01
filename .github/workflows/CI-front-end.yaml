@@ -1,0 +1,42 @@
+name: CI (front-end)
+
+on:
+  pull_request:
+    paths: ["front-end/**", ".github/workflows/CI-front-end.yaml"]
+  push:
+    branches: [main]
+    paths: ["front-end/**", ".github/workflows/CI-front-end.yaml"]
+
+permissions:
+  contents: read
+
+# 같은 브랜치에 새로 푸시하면 이전 실행은 취소
+concurrency:
+  group: ci-front-end-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  front-end:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: front-end
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24                       # Dockerfile과 같은 버전
+          cache: npm
+          cache-dependency-path: front-end/package-lock.json
+      - name: 의존성 설치
+        run: npm ci --no-audit --no-fund
+
+      # 빨리 끝나는 검사부터. 실패하면 뒤는 실행하지 않음
+      - name: 코드 형식 (Prettier)
+        run: npm run format:check
+      - name: 버그 검사 (ESLint)
+        run: npm run lint
+      - name: Docker 이미지 빌드
+        run: docker build -t harness-web .
+      # 화면 테스트(Playwright)는 실제 Hermes와 모델이 필요해 여기서 실행하지 않음

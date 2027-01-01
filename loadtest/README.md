@@ -3,9 +3,9 @@
 | 도구 | 역할 | 결과 전달 |
 |---|---|---|
 | k6 | 서버 부하. 가상 사용자 다수 | Prometheus remote write |
-| Playwright | 실제 브라우저로 채팅 화면 사용. 사용자 체감 지연 | Pushgateway → Prometheus |
+| Playwright | 채팅 화면 테스트. 실제 브라우저로 질문하고 새로고침 | 실행 화면 |
 
-부하는 k6가 만들고, 브라우저는 소수만 띄워 체감 속도만 측정합니다. 브라우저 하나가 메모리를 수백 MB씩 써서, 브라우저로 부하를 만들면 측정 대상과 자원을 나눠 쓰게 되어 결과가 왜곡되기 때문입니다.
+부하는 k6만 만듭니다. 브라우저 하나가 메모리를 수백 MB씩 써서, 브라우저로 부하를 만들면 측정 대상과 자원을 나눠 쓰게 되어 결과가 왜곡되기 때문입니다.
 
 ## 실행: k6
 
@@ -154,20 +154,20 @@ loadtest/results/20261230-010956_gateway_basic_np1_max0_hermes.json   # 테스�
 
 스트리밍 응답은 시작할 때 이미 200을 보냈기 때문에, Hermes는 모델 호출 실패를 마지막 청크의 `finish_reason: "error"`로만 알립니다. 상태 코드만 검사하면 전부 실패한 테스트가 실패율 0%로 보입니다. 그래서 스크립트는 본문까지 검사합니다(`no stream error` check).
 
-## 실행: Playwright (사용자 체감 지연)
+## 화면 테스트 (Playwright)
 
 ```bash
-docker compose run --rm playwright                                   # 부하 없이 (기준선)
-docker compose run --rm k6 run /scripts/chat.js &                    # k6로 부하를 거는 동안
-docker compose run --rm -e SCENARIO=k6-10vus playwright              # 같은 화면을 브라우저로 사용
+docker compose run --rm playwright
 ```
 
-테스트(`playwright/tests/chat-latency.spec.js`)는 채팅 화면에 질문을 보내고, 프런트엔드가 남기는 Performance mark로 아래를 측정합니다. 측정 규약은 `front-end/README.md`에 있습니다.
+실제 브라우저로 키를 입력하고 질문을 타이핑합니다(`playwright/tests/chat.spec.js`). 화면에서 보내는 요청도 결국 같은 게이트웨이로 가므로, k6로 확인한 과부하·중복 요청·독점은 반복하지 않고 **화면이 있어야만 알 수 있는 것**만 봅니다.
 
-| 지표 | 의미 |
-|---|---|
-| `browser_ttft_seconds` | 전송 → 첫 글자가 화면에 보일 때까지 (p50, p95) |
-| `browser_complete_seconds` | 전송 → 답변이 모두 그려질 때까지 (p50, p95) |
+| 테스트 | 확인하는 것 | k6로 안 되는 이유 |
+|---|---|---|
+| 질문하기 | 답변이 생성되는 대로 화면에 나오는지. 첫 글자가 보일 때까지의 시간도 출력 | 응답을 끝까지 받은 뒤 처리해 첫 글자 시점을 모름 |
+| 새로고침 | 답변 도중 새로고침해도 하던 답변이 이어지는지 (답변 ID가 같은지) | 화면도 새로고침도 없음 |
+
+새로고침 테스트는 백엔드가 있어야 통과합니다. `CHAT_UPSTREAM=hermes`로 백엔드를 빼면 답변 ID가 달라져 실패합니다.
 
 ## 시작 전 확인 (k6 `setup`)
 

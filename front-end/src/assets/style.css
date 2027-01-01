@@ -1,0 +1,200 @@
+:root {
+  --ink: #1b2733;
+  --muted: #5f6c78;
+  --line: #cfd8de;
+  --tint: #eef4f6;
+  --accent: #0f5c7a;
+  --error: #b3261e;
+
+  color: var(--ink);
+  background: #fff;
+  font:
+    17px/1.75 'Pretendard',
+    'Apple SD Gothic Neo',
+    'Malgun Gothic',
+    'Noto Sans KR',
+    sans-serif;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+/* 입력칸: 글자를 쓰는 곳과 버튼을 한 상자로 묶음 */
+.field {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 7px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgb(15 92 122 / 15%);
+}
+
+input,
+textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 0;
+  outline: 0;
+}
+
+textarea {
+  max-height: 200px;
+  resize: none;
+  field-sizing: content; /* 내용만큼 높이가 늘어남 */
+}
+
+textarea::placeholder {
+  color: var(--muted);
+}
+
+button {
+  flex: none;
+  height: 42px;
+  padding: 0 18px;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  background: var(--accent);
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  color: var(--muted);
+  background: var(--tint);
+  cursor: default;
+}
+
+.error {
+  color: var(--error);
+}
+
+/* 첫 화면 */
+.key-page {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding: 24px;
+}
+
+.key-form {
+  width: min(100%, 420px);
+}
+
+.key-form h1 {
+  margin-bottom: 32px;
+  font-size: 30px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.key-form label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.key-form p {
+  margin-top: 10px;
+  font-size: 15px;
+}
+
+.hint {
+  color: var(--muted);
+}
+
+/* 대화가 짧아도 입력칸은 화면 맨 아래에 붙음 */
+#app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+/* 대화: 질문은 제목, 답변은 본문처럼 읽힘 */
+.chat,
+.composer {
+  width: min(100%, 720px);
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+.chat {
+  flex: 1;
+  padding-top: 48px;
+  padding-bottom: 40px;
+}
+
+.empty {
+  color: var(--muted);
+  font-size: 22px;
+}
+
+.question {
+  font-size: 22px;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+}
+
+.question,
+.answer {
+  white-space: pre-wrap;
+}
+
+.answer {
+  margin: 14px 0 52px;
+}
+
+.waiting {
+  color: var(--muted);
+  animation: breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waiting {
+    animation: none;
+  }
+}
+
+.composer {
+  position: sticky;
+  bottom: 0;
+  padding-bottom: 20px;
+  background: #fff;
+}
+
+.composer .error {
+  padding-bottom: 8px;
+  font-size: 15px;
+}
