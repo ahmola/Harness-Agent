@@ -69,4 +69,13 @@ npm install
 npm run dev
 ```
 
-테스트는 [loadtest/README.md](../loadtest/README.md#화면-테스트-playwright)에 있습니다.
+## 정적 검사
+
+| 도구 | 확인하는 것 | 실행 |
+|---|---|---|
+| Prettier | 코드 형식 | `npm run format:check`, 자동 수정은 `npm run format` |
+| ESLint | 버그 가능성 (안 쓰는 변수, 없는 변수, Vue 문법 실수). 경고도 실패로 봄 | `npm run lint` |
+
+`front-end`를 고친 PR과 main 푸시에서 GitHub Actions(`.github/workflows/CI-front-end.yaml`)가 형식 → 버그 검사 순서로 실행하고, 마지막에 Docker 이미지가 빌드되는지 확인합니다.
+
+화면 테스트는 [loadtest/README.md](../loadtest/README.md#화면-테스트-playwright)에 있습니다.
