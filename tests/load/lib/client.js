@@ -21,7 +21,7 @@ export function newSession(kind) {
 
 // 요청 파라미터
 //   X-Hermes-Session-Id: 게이트웨이는 그대로 Hermes로 전달. Ollama 직접일 때는 보내지 않음
-//   X-User-Id: 지금은 아무도 쓰지 않음. 사용자별 제어를 할 계층이 쓸 자리
+//   X-User-Id: 백엔드가 사용자별 생성 수를 세고, 다시 보낸 요청인지 구분하는 데 씀
 export function chatParams({ session, user, userType, timeout }) {
   const headers = { 'Content-Type': 'application/json', ...ENDPOINT.headers, 'X-User-Id': user };
   if (TARGET !== 'ollama') headers['X-Hermes-Session-Id'] = session;
