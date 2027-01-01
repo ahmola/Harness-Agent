@@ -41,7 +41,7 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 |---|---|---|
 | `basic` | 1명 → 5명 → 10명으로 늘림 (6분) | 동시 처리 수를 넘는 요청이 대기열에 쌓여 응답 시간이 늘어나는 지점 |
 | `control` | 일반 사용자 `LOADTEST_USERS`명 | 없음. **대조군**: `resubmit`·`hog`에서 일반 사용자가 얼마나 나빠졌는지 비교할 기준 |
-| `resubmit` | 일반 사용자 `LOADTEST_USERS`명 + 다시 보내는 사용자 1명 | 답변을 기다리던 중 **같은 세션으로 다시 보냄**(중복 클릭, 새로고침). Hermes는 같은 세션의 요청을 차례로 처리하므로, 두 번째 요청은 첫 번째가 끝난 뒤 답을 한 번 더 생성함 |
+| `resubmit` | 일반 사용자 `LOADTEST_USERS`명 + 다시 보내는 사용자 1명 | 답변을 기다리던 중 **같은 세션으로 다시 보냄**(중복 클릭, 다른 탭). Hermes는 같은 세션의 요청을 차례로 처리하므로, 두 번째 요청은 첫 번째가 끝난 뒤 답을 한 번 더 생성함 |
 | `hog` | 일반 사용자 `LOADTEST_USERS`명 + 몰아 보내는 사용자 1명 | 한 사용자가 **서로 다른 대화 여러 개를 동시에** 보냄(여러 탭, 스크립트). 일반 사용자가 그만큼 밀림. 탭마다 따로 대화를 이어 가고 사용자 ID는 모두 같음 |
 
 `resubmit`·`hog`는 요청마다 사용자 유형(`user_type`: `normal`, `resubmit`, `resubmit_dup`, `hog`)을 태그로 붙여, **일반 사용자가 다른 사용자 때문에 얼마나 나빠지는지**를 요약과 대시보드에서 나눠 봅니다.
@@ -54,7 +54,7 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 | `LOADTEST_DURATION` | 5m | `control`·`resubmit`·`hog`의 실행 시간 |
 | `LOADTEST_HOG_PARALLEL` | 4 | `hog` 사용자 1명이 연 탭 수 (= 동시에 보내는 요청 수) |
 
-모든 요청에 사용자 식별 헤더(`X-User-Id`)를 붙입니다. 지금은 아무도 쓰지 않고, 사용자별 제어를 할 계층이 쓸 자리입니다.
+모든 요청에 사용자 식별 헤더(`X-User-Id`)를 붙입니다. 백엔드가 이 값으로 사용자별 생성 수를 제한하고, 다시 보낸 요청인지 구분합니다.
 
 공통 사항:
 
@@ -87,13 +87,15 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 
 | 상태 | `CHAT_UPSTREAM` | `GATEWAY_MAX_CONCURRENT` | 볼 시나리오 |
 |---|---|---|---|
-| 1. 개선 전 | `hermes` | `0` | 전부 |
-| 2. 게이트웨이만 | `hermes` | `auto` | `basic`(1과 비교) |
-| 3. 백엔드 추가 | `backend` | `auto` | `resubmit`, `hog`(2와 비교) |
+| 1. 개선 전 | `hermes` | `0` | `basic` |
+| 2. 게이트웨이만 | `hermes` | `auto` | `basic`(1과 비교), `resubmit`, `hog` |
+| 3. 백엔드 추가 | `backend` | `auto` | `basic`(1과 비교), `resubmit`, `hog`(2와 비교) |
 
 1. 첫 결과 파일의 `기준 응답 시간`을 `.env`의 `LOADTEST_BASELINE_SECONDS`에 고정합니다(모두 같은 타임아웃을 쓰도록).
 2. `.env`의 두 값을 바꾸고 `docker compose up -d gateway`로 반영합니다. 어느 상태인지는 `docker compose logs gateway` 첫 두 줄에서 확인합니다.
 3. 상태마다 같은 시나리오를 실행합니다. 상태는 결과 파일 이름에 남습니다.
+
+실제 모델로 측정한 결과는 [루트 README](../README.md#결과)에 있습니다.
 
 ## 측정 지표
 
