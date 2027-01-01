@@ -1,4 +1,4 @@
-// 실행 설정: 환경 변수(.env → loadtest/compose.yaml)를 한곳에서 읽음
+// 실행 설정: 환경 변수(.env → tests/compose.yaml)를 한곳에서 읽음
 
 const env = (name, fallback) => (__ENV[name] === undefined || __ENV[name] === '' ? fallback : __ENV[name]);
 

@@ -39,4 +39,4 @@ jobs:
         run: npm run lint
       - name: Docker 이미지 빌드
         run: docker build -t harness-web .
-      # 화면 테스트(Playwright)는 실제 Hermes와 모델이 필요해 여기서 실행하지 않음
+      # E2E 테스트(tests/e2e)는 실제 Hermes와 모델이 필요해 여기서 실행하지 않음

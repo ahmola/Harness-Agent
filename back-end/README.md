@@ -120,9 +120,8 @@ Hermes 주소는 `HERMES_URL`로 바꿉니다(기본 `http://localhost:8642`).
 |---|---|---|---|
 | 단위 | `unit/` | 클래스 하나의 판단. 서버를 띄우지 않음 | `./gradlew test` |
 | 통합 | `integration/` | 서버를 띄우고 가짜 Hermes와 실제 HTTP로 통신. 조각 전달, 연결 끊김, 이어 붙이기, 제한, 오류 | `./gradlew integrationTest` |
-| E2E | `e2e/` | 실제 Hermes와 모델까지 거친 답변 | `HERMES_API_KEY=<.env의 값> ./gradlew e2eTest` |
 
-`./gradlew build`는 정적 검사와 단위·통합 테스트까지 실행합니다. E2E는 먼저 `docker compose up -d`로 Hermes를 띄워야 하고, 모델 속도에 따라 수십 초 이상 걸립니다.
+`./gradlew build`는 정적 검사와 단위·통합 테스트를 모두 실행합니다. 화면부터 모델까지 거치는 E2E 테스트는 [tests/e2e](../tests/README.md#e2e-playwright)에 있습니다.
 
 ## 정적 검사
 

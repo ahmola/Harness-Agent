@@ -12,7 +12,7 @@
 #   compose.yaml                   LLM 서비스: Ollama, Hermes, Backend, Gateway, Web  (항상)
 #   monitoring/compose.yaml        시스템 지표: Prometheus, Grafana, cAdvisor     monitoring
 #   llm/observability/compose.yaml 요청 추적: Langfuse (원인 분석할 때만)            langfuse
-#   loadtest/compose.yaml          테스트 도구: smoke, k6, Playwright               loadtest (run으로 실행)
+#   tests/compose.yaml             테스트 도구: smoke, k6, Playwright               test (run으로 실행)
 #
 # 실행 전: cp .env.example .env
 # LLM 서비스: docker compose up -d            (back-end, front-end 코드를 고쳤으면 --build 추가)
@@ -25,7 +25,7 @@ name: harness-agent
 include:
   - monitoring/compose.yaml          # profile monitoring
   - llm/observability/compose.yaml   # profile langfuse
-  - loadtest/compose.yaml            # profile loadtest
+  - tests/compose.yaml               # profile test
 
 services:
   # ═══════════════ 로컬 LLM 인프라 (실무에서는 AI팀 영역, 여기서는 최소 구성) ═══════════════

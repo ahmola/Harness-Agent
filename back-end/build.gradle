@@ -30,7 +30,7 @@ dependencies {
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-// 테스트는 패키지로 나누고, 단계마다 따로 실행 (com.harness.backend.unit | integration | e2e)
+// 테스트는 패키지로 나누고, 단계마다 따로 실행 (com.harness.backend.unit | integration). 전체를 띄우는 E2E는 저장소 루트의 tests/e2e
 tasks.withType(Test).configureEach {
 	useJUnitPlatform()
 	testClassesDirs = sourceSets.test.output.classesDirs
@@ -47,14 +47,6 @@ tasks.register('integrationTest', Test) {
 	group = 'verification'
 	include 'com/harness/backend/integration/**'
 	shouldRunAfter 'test'
-}
-
-// 느리고 환경이 필요하므로 build에는 넣지 않음
-tasks.register('e2eTest', Test) {
-	description = 'E2E: 실행 중인 실제 Hermes와 모델까지 확인 (HERMES_API_KEY 필요)'
-	group = 'verification'
-	include 'com/harness/backend/e2e/**'
-	outputs.upToDateWhen { false }     // 코드가 같아도 외부 환경이 바뀌므로 매번 실행
 }
 
 tasks.named('check') {

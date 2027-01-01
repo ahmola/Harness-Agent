@@ -83,4 +83,4 @@ npm run dev
 
 `front-end`를 고친 PR과 main 푸시에서 GitHub Actions(`.github/workflows/CI-front-end.yaml`)가 형식 → 버그 검사 순서로 실행하고, 마지막에 Docker 이미지가 빌드되는지 확인합니다.
 
-화면 테스트는 [loadtest/README.md](../loadtest/README.md#화면-테스트-playwright)에 있습니다.
+E2E 테스트는 [tests/README.md](../tests/README.md#e2e-playwright)에 있습니다.
