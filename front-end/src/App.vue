@@ -1,8 +1,8 @@
 <script setup>
 import { ref } from 'vue';
-import ApiKeyForm from './ApiKeyForm.vue';
-import ChatRoom from './ChatRoom.vue';
-import { apiKey } from './storage.js';
+import { apiKey } from './utils/storage.js';
+import ApiKeyView from './views/ApiKeyView.vue';
+import ChatView from './views/ChatView.vue';
 
 const key = ref(apiKey.load());
 const rejected = ref(false);
@@ -21,6 +21,6 @@ function leave() {
 </script>
 
 <template>
-  <ChatRoom v-if="key" :api-key="key" @unauthorized="leave" />
-  <ApiKeyForm v-else :rejected="rejected" @enter="enter" />
+  <ChatView v-if="key" :api-key="key" @unauthorized="leave" />
+  <ApiKeyView v-else :rejected="rejected" @enter="enter" />
 </template>

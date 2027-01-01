@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue';
-import { checkKey } from './api.js';
+import { checkKey } from '../api/chat.js';
 
 const WRONG_KEY = 'API 키가 맞지 않습니다. 다시 확인해 주세요.';
 
