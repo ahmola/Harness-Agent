@@ -8,11 +8,11 @@
 #   항상 레포 루트에서 실행하므로 .env를 자동으로 읽음 (하위 폴더 파일을 -f로 직접 지정하면 .env를 못 찾음)
 #   모두 같은 네트워크(harness-agent, 파일 맨 아래)에 붙어 서로 이름으로 연결됨
 #
-#   파일                           도메인                                          profile
-#   compose.yaml                   LLM 서비스: Ollama, Hermes, Backend, Gateway, Web  (항상)
-#   monitoring/compose.yaml        시스템 지표: Prometheus, Grafana, cAdvisor     monitoring
-#   llm/observability/compose.yaml 요청 추적: Langfuse (원인 분석할 때만)            langfuse
-#   tests/compose.yaml             테스트 도구: smoke, k6, Playwright               test (run으로 실행)
+#   파일                                   도메인                                             profile
+#   compose.yaml                           LLM 서비스: Ollama, Hermes, Backend, Gateway, Web  (항상)
+#   observability/monitoring/compose.yaml  시스템 지표: Prometheus, Grafana, cAdvisor     monitoring
+#   observability/langfuse/compose.yaml    요청 추적: Langfuse (원인 분석할 때만)            langfuse
+#   tests/compose.yaml                     테스트 도구: smoke, k6, Playwright               test (run으로 실행)
 #
 # 실행 전: cp .env.example .env
 # LLM 서비스: docker compose up -d            (back-end, front-end 코드를 고쳤으면 --build 추가)
@@ -23,9 +23,9 @@
 name: harness-agent
 
 include:
-  - monitoring/compose.yaml          # profile monitoring
-  - llm/observability/compose.yaml   # profile langfuse
-  - tests/compose.yaml               # profile test
+  - observability/monitoring/compose.yaml   # profile monitoring
+  - observability/langfuse/compose.yaml     # profile langfuse
+  - tests/compose.yaml                      # profile test
 
 services:
   # ═══════════════ 로컬 LLM 인프라 (실무에서는 AI팀 영역, 여기서는 최소 구성) ═══════════════
@@ -87,7 +87,7 @@ services:
       API_SERVER_HOST: 0.0.0.0
       API_SERVER_KEY: ${HERMES_API_KEY}
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH}   # hermes-config.yaml에서 사용 (Ollama와 같은 컨텍스트 크기)
-      # Langfuse 플러그인 (설치했을 때만 동작: llm/observability/README.md)
+      # Langfuse 플러그인 (설치했을 때만 동작: observability/langfuse/README.md)
       HERMES_LANGFUSE_BASE_URL: http://langfuse-web:3000
       HERMES_LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
       HERMES_LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
@@ -126,7 +126,7 @@ services:
     restart: unless-stopped
 
   # API 게이트웨이 (Caddy): 클라이언트의 진입점. 경로 나누기, 키 확인·교체, 스트리밍 중계, 동시 요청 제한, 지표
-  #   설정: llm/gateway/Caddyfile
+  #   설정: gateway/Caddyfile
   gateway:
     image: caddy:2.11.9-alpine
     depends_on:
@@ -140,23 +140,9 @@ services:
       CHAT_UPSTREAM: ${CHAT_UPSTREAM:-backend}         # 채팅 요청을 보낼 곳 (backend | hermes = 백엔드 없이 비교)
       GATEWAY_MAX_CONCURRENT: ${GATEWAY_MAX_CONCURRENT:-auto}  # 채팅 동시 요청 제한 (auto | 0 = 없음 | 숫자)
       OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL}      # auto 계산에 사용
-    # auto: 백엔드를 거치면 백엔드가 생성 수로 제한하므로 0 (여기서도 세면 이어 붙이려는 연결까지 거절됨)
-    #       거치지 않으면 모델의 동시 처리 수 × 2 (처리 중 1건 + 바로 다음 대기 1건)
-    entrypoint:
-      - sh
-      - -c
-      - |
-        case "$$CHAT_UPSTREAM" in
-          backend) export CHAT_ADDRESS=backend:8080; auto=0 ;;
-          hermes)  export CHAT_ADDRESS=hermes:8642;  auto=$$((OLLAMA_NUM_PARALLEL * 2)) ;;
-          *) echo "CHAT_UPSTREAM은 backend 또는 hermes: $$CHAT_UPSTREAM" >&2; exit 1 ;;
-        esac
-        [ "$$GATEWAY_MAX_CONCURRENT" = auto ] && export GATEWAY_MAX_CONCURRENT=$$auto
-        echo "채팅 요청을 보낼 곳: $$CHAT_ADDRESS"
-        echo "채팅 동시 요청 제한: $$GATEWAY_MAX_CONCURRENT (0 = 없음)"
-        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    entrypoint: ["sh", "/gateway/start.sh"]            # 위 값을 Caddyfile이 쓰는 값으로 바꾼 뒤 Caddy 실행
     volumes:
-      - ./llm/gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./gateway:/gateway:ro                          # 시작 스크립트, Caddyfile
     ports: ["127.0.0.1:8080:8080"]                     # 9180(지표)은 Prometheus만 접근 (외부에 열지 않음)
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]

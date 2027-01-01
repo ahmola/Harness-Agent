@@ -1,18 +1,18 @@
-name: CI
+name: CI (back-end)
 
 on:
   pull_request:
-    paths: ["back-end/**", ".github/workflows/CI.yaml"]
+    paths: ["back-end/**", ".github/workflows/CI-back-end.yaml"]
   push:
     branches: [main]
-    paths: ["back-end/**", ".github/workflows/CI.yaml"]
+    paths: ["back-end/**", ".github/workflows/CI-back-end.yaml"]
 
 permissions:
   contents: read
 
 # 같은 브랜치에 새로 푸시하면 이전 실행은 취소
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-back-end-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

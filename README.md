@@ -177,7 +177,7 @@ flowchart LR
 - **환경**: GPU 없이 CPU로 실행(측정 중 Ollama가 약 3.8코어 사용), 모델 `harness-chat`(`qwen3:4b` 2507 instruct), `OLLAMA_NUM_PARALLEL=1`, 컨텍스트 65536, KV 캐시 `q4_0`
 - **타임아웃**: 60초 (기준 응답 시간 20초 × 3, 모든 측정에 같은 값)
 - **상태마다 1회씩 측정**했습니다. `hog`처럼 건수가 적은 결과는 실행마다 몇 건씩 달라질 수 있습니다.
-- `basic`의 After는 백엔드를 거친 결과입니다. 실제 모델로 Caddy의 제한만 켠 `basic`은 측정하지 않았습니다(가짜 모델 결과는 [llm/gateway/README.md](llm/gateway/README.md#전후-비교-가짜-모델)).
+- `basic`의 After는 백엔드를 거친 결과입니다. 실제 모델로 Caddy의 제한만 켠 `basic`은 측정하지 않았습니다(가짜 모델 결과는 [gateway/README.md](gateway/README.md#전후-비교-가짜-모델)).
 - 새로고침처럼 연결이 끊겼다가 돌아오는 경우는 부하 시나리오에 없고, 통합 테스트와 [E2E 테스트](tests/README.md#e2e-playwright)로 확인합니다.
 - 재현 방법은 [tests/load/README.md](tests/load/README.md#전후-비교)에 있습니다.
 
@@ -229,7 +229,7 @@ k6 실행 스크립트가 `set: illegal option -o pipefail`, `^M: not found`로 
 Hermes가 Ollama에 보내는 요청을 확인해 보니, 컨텍스트 크기를 지정하지 않고 모델 최대값(256k)을 기준으로 동작하는 것을 확인했습니다. Ollama는 `.env`의 64k로 동작하므로, 대화가 길어지면 Hermes가 요약하기 전에 Ollama에서 입력이 잘립니다. Hermes 설정에 `ollama_num_ctx: ${OLLAMA_CONTEXT_LENGTH}`를 넣어 두 값을 맞췄습니다. 이제 요청마다 `num_ctx: 65536`을 함께 보냅니다.
 
 **하위 폴더의 compose 파일이 `.env`를 읽지 못함**
-Langfuse를 `-f llm/observability/compose.yaml`로 띄우자 Postgres(`superuser password is not specified`), MinIO(`Missing credential`), Redis(`wrong number of arguments`)가 함께 실패했습니다. Compose는 `.env`를 실행 위치가 아니라 지정한 compose 파일의 폴더에서 찾아서, 루트의 `.env`를 읽지 못하고 비밀번호가 모두 빈 값이 됐습니다. 도메인별 파일은 그대로 두고, 루트 `compose.yaml`이 include로 모아 profile로 골라 띄우게 바꿨습니다. 명령이 항상 루트에서 실행되니 `--env-file` 없이도 `.env`를 읽습니다. 그래도 `llm/observability` 폴더 안에서 실행하면 그 폴더의 파일만 읽혀 같은 오류가 납니다. 이때는 컨테이너를 만들기 전에 "레포 루트에서 실행하세요"라는 메시지로 바로 멈추게 했습니다(`${POSTGRES_PASSWORD:?...}`).
+Langfuse를 `-f observability/langfuse/compose.yaml`로 띄우자 Postgres(`superuser password is not specified`), MinIO(`Missing credential`), Redis(`wrong number of arguments`)가 함께 실패했습니다. Compose는 `.env`를 실행 위치가 아니라 지정한 compose 파일의 폴더에서 찾아서, 루트의 `.env`를 읽지 못하고 비밀번호가 모두 빈 값이 됐습니다. 도메인별 파일은 그대로 두고, 루트 `compose.yaml`이 include로 모아 profile로 골라 띄우게 바꿨습니다. 명령이 항상 루트에서 실행되니 `--env-file` 없이도 `.env`를 읽습니다. 그래도 `llm/observability` 폴더 안에서 실행하면 그 폴더의 파일만 읽혀 같은 오류가 납니다. 이때는 컨테이너를 만들기 전에 "레포 루트에서 실행하세요"라는 메시지로 바로 멈추게 했습니다(`${POSTGRES_PASSWORD:?...}`).
 
 **Langfuse가 뜨지 않음 (ClickHouse unhealthy)**
 최신 ClickHouse 이미지에서 셸과 `wget`이 빠져, `wget`으로 검사하던 헬스체크가 항상 실패했습니다. `clickhouse client`로 직접 확인하게 바꿨습니다.
@@ -281,8 +281,8 @@ compose 파일을 도메인별 폴더로 나누고, 루트 `compose.yaml`이 inc
 | 파일 | 도메인 | 구성 | profile |
 |---|---|---|---|
 | `compose.yaml` | LLM 서비스 | Ollama, Hermes, Backend, Gateway, Web | (항상) |
-| `monitoring/compose.yaml` | 시스템 지표 | Prometheus, Grafana, cAdvisor | `monitoring` |
-| `llm/observability/compose.yaml` | 요청 추적 | Langfuse (원인 분석할 때만) | `langfuse` |
+| `observability/monitoring/compose.yaml` | 시스템 지표 | Prometheus, Grafana, cAdvisor | `monitoring` |
+| `observability/langfuse/compose.yaml` | 요청 추적 | Langfuse (원인 분석할 때만) | `langfuse` |
 | `tests/compose.yaml` | 테스트 도구 | smoke, k6, Playwright | `test` (`run`으로 실행) |
 
 ```bash
@@ -343,21 +343,22 @@ docker compose run --rm playwright                                 # E2E 테스�
 | Hermes API | http://localhost:8642/v1 |
 | Ollama | http://localhost:11434 |
 
-Langfuse (원인 분석할 때만, 처음 한 번 플러그인 설치 필요): [llm/observability/README.md](llm/observability/README.md)
+Langfuse (원인 분석할 때만, 처음 한 번 플러그인 설치 필요): [observability/langfuse/README.md](observability/langfuse/README.md)
 
 ## 디렉터리 구조
 
 ```
 ├─ compose.yaml                   # LLM 서비스 (Ollama, Hermes, Backend, Gateway, Web) + 도메인별 compose include
+├─ front-end/                     # 채팅 화면 (Vue)
+├─ gateway/                       # 진입점 (Caddy)
+├─ back-end/                      # 답변 생성 관리 (Spring WebFlux)
 ├─ llm/
 │  ├─ serving/                    # Ollama 서비스용 모델 정의 (Modelfile)와 시작 스크립트
 │  ├─ orchestration/              # Hermes 설정 (모델, 실행 예산)
-│  ├─ gateway/                    # API 게이트웨이 (Caddyfile)
-│  ├─ mcp-server/                 # MCP 도구 (구현 예정)
-│  └─ observability/              # Langfuse (원인 분석할 때만, 별도 compose)
-├─ monitoring/                    # Prometheus, Grafana, cAdvisor (별도 compose)
-├─ back-end/                      # 답변 생성 관리 (Spring WebFlux)
-├─ front-end/                     # 채팅 화면 (Vue)
+│  └─ mcp-server/                 # MCP 도구 (구현 예정)
+├─ observability/
+│  ├─ monitoring/                 # 시스템 지표: Prometheus, Grafana, cAdvisor (별도 compose)
+│  └─ langfuse/                   # 요청 추적: Langfuse (원인 분석할 때만, 별도 compose)
 └─ tests/                         # 전체를 띄워야 하는 테스트 (단위·통합 테스트는 각 코드 옆에)
    ├─ e2e/                        # 화면부터 모델까지 맞게 동작하는지 (Playwright)
    ├─ load/                       # 사용자가 몰려도 버티는지 (k6)

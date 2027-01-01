@@ -2,41 +2,23 @@ package com.harness.backend.integration.generation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.harness.backend.integration.FakeHermes;
+import com.harness.backend.integration.ChatIntegrationTest;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /** 기본 설정(전체 2, 사용자당 1)으로 확인 */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "backend.hermes.api-key=test")
-class LimitTests {
+class LimitTests extends ChatIntegrationTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
-    private static final FakeHermes hermes = new FakeHermes();
-
-    @LocalServerPort
-    int port;
-
     private final AtomicInteger hermesCalls = new AtomicInteger();
-
-    @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
-        registry.add("backend.hermes.url", hermes::url);
-    }
 
     @BeforeEach
     void setUp() {
@@ -47,11 +29,6 @@ class LimitTests {
                     .sendString(Flux.just("data: 1\n\n")
                             .concatWith(Mono.delay(Duration.ofMillis(700)).thenReturn("data: [DONE]\n\n")));
         };
-    }
-
-    @AfterAll
-    static void stop() {
-        hermes.close();
     }
 
     @Test
@@ -90,13 +67,6 @@ class LimitTests {
     }
 
     private Mono<ResponseEntity<String>> ask(String user, String session) {
-        return WebClient.create("http://localhost:" + this.port)
-                .post()
-                .uri("/v1/chat/completions")
-                .contentType(MediaType.APPLICATION_JSON)
-                .header("X-User-Id", user)
-                .header("X-Hermes-Session-Id", session)
-                .bodyValue("{\"stream\":true}")
-                .exchangeToMono(response -> response.toEntity(String.class));
+        return chat(user, session).exchangeToMono(response -> response.toEntity(String.class));
     }
 }

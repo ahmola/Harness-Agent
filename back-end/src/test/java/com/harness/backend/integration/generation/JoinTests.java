@@ -2,54 +2,30 @@ package com.harness.backend.integration.generation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.harness.backend.integration.FakeHermes;
-import java.nio.charset.StandardCharsets;
+import com.harness.backend.integration.ChatIntegrationTest;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.http.MediaType;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.test.context.TestPropertySource;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 
-@SpringBootTest(
-        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-            "backend.reconnect-grace=1s",
-            "backend.limits.total=0",
-            "backend.limits.per-user=0",
-            "backend.hermes.api-key=test"
-        })
-class JoinTests {
+@TestPropertySource(properties = {"backend.reconnect-grace=1s", "backend.limits.total=0", "backend.limits.per-user=0"})
+class JoinTests extends ChatIntegrationTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
-
-    private static final FakeHermes hermes = new FakeHermes();
-
-    @LocalServerPort
-    int port;
 
     private final AtomicInteger hermesCalls = new AtomicInteger();
 
     private final CountDownLatch cancelled = new CountDownLatch(1);
 
     private final Sinks.Many<String> answer = Sinks.many().unicast().onBackpressureBuffer();
-
-    @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
-        registry.add("backend.hermes.url", hermes::url);
-    }
 
     @BeforeEach
     void setUp() {
@@ -58,11 +34,6 @@ class JoinTests {
             request.withConnection(connection -> connection.onDispose(this.cancelled::countDown));
             return response.sse().sendString(this.answer.asFlux());
         };
-    }
-
-    @AfterAll
-    static void stop() {
-        hermes.close();
     }
 
     @Test
@@ -121,16 +92,7 @@ class JoinTests {
     }
 
     private Flux<String> ask(String session) {
-        return WebClient.create("http://localhost:" + this.port)
-                .post()
-                .uri("/v1/chat/completions")
-                .contentType(MediaType.APPLICATION_JSON)
-                .header("X-User-Id", "u1")
-                .header("X-Hermes-Session-Id", session)
-                .bodyValue("{\"stream\":true}")
-                .retrieve()
-                .bodyToFlux(byte[].class)
-                .map(chunk -> new String(chunk, StandardCharsets.UTF_8));
+        return stream("u1", session);
     }
 
     private static String text(Flux<String> chunks) {

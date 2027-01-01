@@ -19,7 +19,10 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 
 | 파일 | 역할 |
 |---|---|
-| `chat.js` | 진입점. 시나리오 정의, 시작 전 준비(연결 확인, 기준 응답 시간 측정), 사용자 유형별 동작 |
+| `chat.js` | 진입점. k6 옵션과 시작 전 준비(연결 확인, 타임아웃 계산) |
+| `lib/scenarios.js` | 시나리오 정의: 어떤 사용자가 몇 명, 언제 들어오는지 |
+| `lib/users.js` | 사용자 유형별 행동: 일반, 다시 보내기, 몰아 보내기 |
+| `lib/baseline.js` | 기준 응답 시간 측정 |
 | `lib/config.js` | 환경 변수(`.env`)와 요청 대상(gateway / hermes / ollama)을 한곳에서 읽음 |
 | `lib/client.js` | 채팅 요청 본문·헤더(세션 ID, 사용자 ID) 만들기, 요청 보내기, 연결 확인 |
 | `lib/prompts.js` | 질문 순서 (`prompts.json`을 읽어 시나리오별로 겹치지 않게 고름) |

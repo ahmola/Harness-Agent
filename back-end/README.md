@@ -62,7 +62,7 @@ Hermes에도 진행 중인 실행에 다시 붙는 `/v1/runs` API가 있습니�
 | 설정 | 기본값 | 넘으면 |
 |---|---|---|
 | `MAX_GENERATIONS_PER_USER` | 1 | 429. 탭을 여러 개 열어도 모델을 독점하지 못함 |
-| `MAX_GENERATIONS` | `auto` = `OLLAMA_NUM_PARALLEL × 2` | 503. 2배수인 이유는 [게이트웨이 문서](../llm/gateway/README.md) 참고 |
+| `MAX_GENERATIONS` | `auto` = `OLLAMA_NUM_PARALLEL × 2` | 503. 2배수인 이유는 [게이트웨이 문서](../gateway/README.md) 참고 |
 
 둘 다 `0`이면 제한하지 않습니다.
 
@@ -132,4 +132,4 @@ Hermes 주소는 `HERMES_URL`로 바꿉니다(기본 `http://localhost:8642`).
 
 문제가 아니라고 판단한 SpotBugs 경고는 이유와 함께 `config/spotbugs/exclude.xml`에 적습니다.
 
-PR과 main 푸시에서 GitHub Actions(`.github/workflows/CI.yaml`)가 형식 → 버그 검사 → 단위 → 통합 순서로 실행하고, 마지막에 Docker 이미지가 빌드되는지 확인합니다.
+PR과 main 푸시에서 GitHub Actions(`.github/workflows/CI-back-end.yaml`)가 형식 → 버그 검사 → 단위 → 통합 순서로 실행하고, 마지막에 Docker 이미지가 빌드되는지 확인합니다.

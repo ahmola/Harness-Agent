@@ -14,6 +14,8 @@ const dashboard = JSON.parse(open('/dashboards/llm-load-test.json'));
 
 export const options = { vus: 1, iterations: 1 };
 
+const isoTime = (unixSeconds) => new Date(unixSeconds * 1000).toISOString();
+
 // 접힌 행(row) 안의 패널까지 모두 꺼냄
 function allPanels(panels) {
   const out = [];
@@ -36,40 +38,41 @@ function toNumber(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-export function setup() {
-  const start = Number(__ENV.START);
-  const end = Number(__ENV.END);
-  const result = {
-    exported_at: new Date().toISOString(),
-    dashboard: dashboard.title,
-    range: { start: new Date(start * 1000).toISOString(), end: new Date(end * 1000).toISOString(), step_seconds: STEP },
-    panels: [],
-  };
+// 쿼리 1개를 테스트 구간으로 실행. 실패하면 이유를 함께 남김
+function queryRange({ expr, legendFormat }, start, end) {
+  const url = `${PROMETHEUS}/api/v1/query_range?query=${encodeURIComponent(expr)}&start=${start}&end=${end}&step=${STEP}`;
+  const res = http.get(url, { timeout: '30s' });
+  if (res.status !== 200) {
+    return { expr, series: [], error: `status ${res.status}: ${String(res.body).slice(0, 200)}` };
+  }
+  const series = res.json().data.result.map(({ metric, values }) => ({
+    name: legend(legendFormat, metric),
+    labels: metric,
+    values: values.map(([t, v]) => [isoTime(t), toNumber(v)]),
+  }));
+  return { expr, series };
+}
 
+export function setup() {
   const ping = http.get(`${PROMETHEUS}/-/ready`, { timeout: '5s' });
   if (ping.status !== 200) return { error: `Prometheus(${PROMETHEUS})에 연결할 수 없음: status ${ping.status}` };
 
-  for (const panel of allPanels(dashboard.panels)) {
-    const queries = [];
-    for (const target of panel.targets || []) {
-      if (!target.expr) continue;
-      const url = `${PROMETHEUS}/api/v1/query_range?query=${encodeURIComponent(target.expr)}` +
-        `&start=${start}&end=${end}&step=${STEP}`;
-      const res = http.get(url, { timeout: '30s' });
-      const body = res.status === 200 ? res.json() : null;
-      queries.push({
-        expr: target.expr,
-        series: body ? body.data.result.map((s) => ({
-          name: legend(target.legendFormat, s.metric),
-          labels: s.metric,
-          values: s.values.map(([t, v]) => [new Date(t * 1000).toISOString(), toNumber(v)]),
-        })) : [],
-        ...(body ? {} : { error: `status ${res.status}: ${String(res.body).slice(0, 200)}` }),
-      });
-    }
-    if (queries.length) result.panels.push({ title: panel.title, unit: panel.fieldConfig?.defaults?.unit, queries });
-  }
-  return result;
+  const start = Number(__ENV.START);
+  const end = Number(__ENV.END);
+  const panels = allPanels(dashboard.panels)
+    .map((panel) => ({
+      title: panel.title,
+      unit: panel.fieldConfig?.defaults?.unit,
+      queries: (panel.targets || []).filter((t) => t.expr).map((t) => queryRange(t, start, end)),
+    }))
+    .filter((panel) => panel.queries.length);
+
+  return {
+    exported_at: new Date().toISOString(),
+    dashboard: dashboard.title,
+    range: { start: isoTime(start), end: isoTime(end), step_seconds: STEP },
+    panels,
+  };
 }
 
 export default function () {}
