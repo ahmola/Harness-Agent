@@ -2,7 +2,7 @@
 
 Stack: [Caddy](https://caddyserver.com/) `2.11.9` (공식 이미지, 설정 파일 `Caddyfile` 하나)
 
-클라이언트(k6, 웹 화면)의 진입점입니다. 회원, 대화 기록 같은 서비스 로직은 두지 않습니다.
+클라이언트(k6, 브라우저)의 진입점입니다. 회원, 대화 기록 같은 서비스 로직은 두지 않습니다.
 
 Hermes의 `api_server`(설정의 `platform_toolsets.api_server`, `.env`의 `API_SERVER_KEY`)는 Hermes 자체의 OpenAI 호환 API 기능 이름이고, 이 게이트웨이와는 별개입니다.
 
@@ -11,7 +11,7 @@ Hermes의 `api_server`(설정의 `platform_toolsets.api_server`, `.env`의 `API_
 | 역할 | 방법 |
 |---|---|
 | 키 확인·교체 | 클라이언트의 `GATEWAY_API_KEY`를 확인하고, `HERMES_API_KEY`로 바꿔 보냄. 클라이언트는 Hermes 키를 모름 |
-| 경로 나누기 | 채팅은 [백엔드](../../back-end/README.md)로, 모델 목록 같은 그 밖의 요청은 Hermes로 바로 보냄. `CHAT_UPSTREAM=hermes`면 채팅도 Hermes로 보냄(백엔드 없이 비교할 때) |
+| 경로 나누기 | `/v1/*`가 아닌 경로는 [채팅 화면](../../front-end/README.md)으로 보냄(키 확인 없음). 채팅은 [백엔드](../../back-end/README.md)로, 모델 목록 같은 그 밖의 API 요청은 Hermes로 바로 보냄. `CHAT_UPSTREAM=hermes`면 채팅도 Hermes로 보냄(백엔드 없이 비교할 때) |
 | 스트리밍 중계 | `flush_interval -1`: 응답 조각을 모으지 않고 바로 전달 |
 | 과부하 방지 | 채팅 요청의 전체 동시 수 제한(`GATEWAY_MAX_CONCURRENT`). 넘는 요청은 기다리지 않고 바로 503 + `Retry-After`. 모델 목록 같은 가벼운 요청은 막지 않음. 백엔드를 거칠 때는 끔 |
 | 지표 | Caddy 내장 Prometheus 지표, 9180 포트 (외부에 열지 않음) |
@@ -95,7 +95,7 @@ nginx도 같은 일을 할 수 있지만, 오픈소스판은 Prometheus 지표�
 |---|---|
 | 처음 | k6 → **게이트웨이** → Hermes → Ollama (`CHAT_UPSTREAM=hermes`) |
 | 지금 | k6 → **게이트웨이** → 백엔드(답변 생성 관리) → Hermes → Ollama |
-| 체감 측정 | 브라우저(Playwright) → **게이트웨이**(화면 파일 제공) → 백엔드 → Hermes |
+| 화면 | 브라우저 → **게이트웨이** → 화면 파일은 web, API 요청은 백엔드 → Hermes → Ollama |
 | 실 서비스형 (선택) | 백엔드에 로그인, 대화 기록, DB를 추가 |
 
 어느 단계에서도 게이트웨이의 역할은 같습니다. 대화 기록 같은 서비스 기능이 필요해지면 게이트웨이에 넣지 않고 백엔드에 둡니다.

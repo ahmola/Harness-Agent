@@ -1,6 +1,7 @@
-# API 게이트웨이 (Caddy). 클라이언트(k6, 화면)의 진입점
+# API 게이트웨이 (Caddy). 클라이언트(k6, 브라우저)의 진입점
+#   - /v1/*는 API, 그 밖의 경로는 채팅 화면(web)으로 보냄. 브라우저에는 주소가 하나라 CORS 설정이 필요 없음
 #   - 클라이언트 키(GATEWAY_API_KEY) 확인 → Hermes 키(HERMES_API_KEY)로 바꿔 전달 (클라이언트는 Hermes 키를 모름)
-#   - 채팅은 백엔드로, 그 밖의 요청은 Hermes로 바로 보냄 (CHAT_UPSTREAM=hermes면 채팅도 Hermes로)
+#   - 채팅은 백엔드로, 그 밖의 API 요청은 Hermes로 바로 보냄 (CHAT_UPSTREAM=hermes면 채팅도 Hermes로)
 #   - 스트리밍(SSE) 응답을 버퍼링 없이 바로 전달
 #   - 과부하 방지: 채팅 요청이 GATEWAY_MAX_CONCURRENT건 처리 중이면 새 요청은 기다리지 않고 바로 503
 #     (백엔드를 거칠 때는 백엔드가 생성 수로 제한하므로 꺼 둠)
@@ -16,6 +17,7 @@
 # Hermes로 보낼 때 공통 설정
 (hermes) {
 	header_up Authorization "Bearer {$HERMES_API_KEY}"
+	header_up -Origin # Hermes는 브라우저가 보낸 요청(Origin 있음)을 403으로 막음. 키는 게이트웨이가 이미 확인함
 	flush_interval -1 # 응답 조각을 모으지 않고 바로 보냄 (스트리밍)
 }
 
@@ -42,17 +44,25 @@
 		}
 	}
 
-	# 그 밖의 요청(모델 목록 등): 모델을 쓰지 않으므로 과부하 중에도 막지 않음
-	@authorized header Authorization "Bearer {$GATEWAY_API_KEY}"
+	# 그 밖의 API 요청(모델 목록 등): 모델을 쓰지 않으므로 과부하 중에도 막지 않음
+	@authorized {
+		path /v1/*
+		header Authorization "Bearer {$GATEWAY_API_KEY}"
+	}
 	handle @authorized {
 		reverse_proxy hermes:8642 {
 			import hermes
 		}
 	}
 
-	handle {
+	handle /v1/* {
 		header Content-Type application/json
 		respond `{"error":{"message":"invalid gateway api key"}}` 401
+	}
+
+	# 채팅 화면. 키를 입력하기 전에도 볼 수 있어야 하므로 확인하지 않음
+	handle {
+		reverse_proxy web:80
 	}
 
 	# 동시 요청 제한에 걸린 요청: 빈 503 대신 이유와 재시도 시점을 알려줌

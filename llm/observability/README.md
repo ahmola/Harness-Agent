@@ -13,7 +13,7 @@ Grafana가 "부하를 걸면 시스템이 **얼마나** 느려지나"를 보여�
 레포 루트에서:
 
 ```bash
-docker compose stop prometheus grafana pushgateway cadvisor   # Docker 메모리 8GB면 모니터링을 먼저 끔
+docker compose stop prometheus grafana cadvisor   # Docker 메모리 8GB면 모니터링을 먼저 끔
 docker compose --profile langfuse up -d                       # http://localhost:3000
 ```
 

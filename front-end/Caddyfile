@@ -1,0 +1,17 @@
+# 빌드된 화면 파일만 제공. API 요청은 게이트웨이가 백엔드로 보내므로 여기로 오지 않음
+{
+	admin off
+}
+
+:80 {
+	root * /srv
+	encode
+	file_server
+
+	# 화면에 다른 곳의 스크립트가 끼어들어 API 키를 읽지 못하게 함
+	header Content-Security-Policy "default-src 'self'"
+	# index.html은 매번 확인. assets는 내용이 바뀌면 파일 이름도 바뀌므로 오래 보관해도 됨
+	@page not path /assets/*
+	header @page Cache-Control no-cache
+	header /assets/* Cache-Control "public, max-age=31536000, immutable"
+}

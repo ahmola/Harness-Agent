@@ -2,7 +2,7 @@
 
 **로컬 LLM 서비스 부하 테스트와 성능 개선**
 
-로컬 LLM 인프라(Ollama)와 Harness 계층(Hermes Agent, MCP)으로 구성한 LLM 서비스에 부하를 주고, **측정 → 병목 분석 → 개선 → 재측정** 과정을 수치로 기록하는 프로젝트입니다. 서버 지표뿐 아니라 실제 브라우저로 채팅 화면을 사용할 때의 **사용자 체감 지연**도 함께 측정합니다.
+로컬 LLM 인프라(Ollama)와 Harness 계층(Hermes Agent, MCP)으로 구성한 LLM 서비스에 부하를 주고, **측정 → 병목 분석 → 개선 → 재측정** 과정을 수치로 기록하는 프로젝트입니다. 개선한 동작은 채팅 화면에서 실제 브라우저로도 확인합니다.
 
 ## 배경
 
@@ -19,9 +19,9 @@
 ```mermaid
 flowchart LR
     K[k6<br/>서버 부하]
-    W[Playwright<br/>브라우저 체감 지연]
+    W[Playwright<br/>화면 테스트]
     subgraph SV[테스트 대상: LLM 서비스]
-        F[Web GUI]
+        F[Web<br/>Vue 채팅 화면]
         A[API Gateway<br/>Caddy]
         B[Backend<br/>Spring WebFlux]
         H[Hermes Agent<br/>Orchestration]
@@ -32,13 +32,12 @@ flowchart LR
         P[Prometheus]
         G[Grafana]
         C[cAdvisor]
-        PG[Pushgateway]
     end
     L[Langfuse<br/>선택 실행]
 
     K --> A --> B --> H --> O
-    W --> F --> A
-    W -. 결과 .-> PG --> P
+    W --> A
+    A -- 화면 파일 --> F
     H --> M
     K -. 결과 .-> P
     A -. /metrics .-> P
@@ -51,14 +50,14 @@ flowchart LR
 | 구분 | 구성요소 | 역할 |
 |---|---|---|
 | **부하 생성** | k6 | 동시 사용자를 단계적으로 늘리며 스트리밍 요청 |
-| **체감 측정** | Playwright | 실제 브라우저로 채팅 화면 사용. 부하는 만들지 않고 소수로 체감 속도만 측정 |
-| **테스트 대상** | Web GUI | 채팅 화면. 전송·첫 글자 표시·완료 시점을 Performance mark로 기록 (구현 예정, 화면 파일은 게이트웨이가 제공) |
+| **화면 테스트** | Playwright | 실제 브라우저로 질문하고 새로고침. 부하는 만들지 않음 |
+| **테스트 대상** | Web (Vue) | 채팅 화면. 답변을 스트리밍으로 표시하고, 새로고침해도 이어서 보여줌 ([front-end/README.md](front-end/README.md)) |
 | | API Gateway (Caddy) | 클라이언트의 진입점. 키 확인·교체(클라이언트는 Hermes 키를 모름), 스트리밍 중계, 요청 지표. 백엔드 없이 비교할 때는 전체 동시 요청 제한도 맡음. 서비스 로직은 두지 않음 |
 | | Backend (Spring WebFlux) | 답변 생성 관리. 다시 보낸 요청을 진행 중인 답변에 이어 붙이고, 사용자별·전체 생성 수를 제한 ([back-end/README.md](back-end/README.md)) |
 | | Hermes Agent | 에이전트 루프, 도구 호출. OpenAI 호환 API |
 | | MCP Server | 도구 호출이 섞인 실제 에이전트 부하 재현 |
 | | Ollama | 로컬 모델 서빙 (`qwen3:4b` 2507 instruct, GPU 없이 CPU로 동작) |
-| **측정** | Prometheus + Grafana | k6 결과, 컨테이너 자원, 브라우저 체감 지연을 **대시보드 하나**에서 비교 (자동 등록) |
+| **측정** | Prometheus + Grafana | k6 결과, 컨테이너 자원, 게이트웨이·백엔드 지표를 **대시보드 하나**에서 비교 (자동 등록) |
 | **원인 분석** | Langfuse | 요청 하나를 단계별로 쪼개 기록. 느린 요청이 어디서 시간을 썼는지, 입력이 왜 큰지 분석. 컨테이너 6개·메모리 약 2.5GB를 써서 측정을 왜곡하므로 분석할 때만 실행 |
 
 ### Grafana와 Langfuse의 역할
@@ -75,7 +74,7 @@ flowchart LR
 
 | 지표 | 의미 | 출처 |
 |---|---|---|
-| TTFT | 첫 토큰까지 시간. 사용자가 체감하는 응답 시작 속도 | smoke (요청 1건), Playwright |
+| TTFT | 첫 토큰까지 시간. 사용자가 체감하는 응답 시작 속도 | smoke (요청 1건), 화면 테스트 (첫 글자가 보일 때까지) |
 | 응답 시간 p50 / p95 | 전체 응답 시간 분포 | k6 |
 | 초당 토큰 수 | 생성 속도 | k6 |
 | 처리량 | 초당 완료 요청 수 | k6 |
@@ -83,8 +82,6 @@ flowchart LR
 | **굿풋** | 타임아웃 안에 끝난 성공 요청. 처리량은 같아도 부하 조절로 달라짐 | k6 |
 | 타임아웃 비율 | 사용자가 기다리다 포기한 요청 비율. 사용자 유형별로 나눠 봄 | k6 |
 | 거절률 | 바로 거절된 비율. 503(전체 제한), 429(사용자별 제한) | Gateway |
-| **체감 TTFT** | 전송 → 첫 글자가 **화면에 보일 때까지** | Playwright |
-| **체감 완료 시간** | 전송 → 답변이 모두 그려질 때까지 | Playwright |
 | 자원 사용 | CPU, 메모리, GPU 사용률 | cAdvisor, DCGM exporter |
 
 원인 분석용 지표 (Langfuse, Grafana로는 볼 수 없는 Hermes 내부):
@@ -109,7 +106,6 @@ flowchart LR
 | 컨텍스트 길이 | `OLLAMA_CONTEXT_LENGTH` | 메모리 사용과 속도 변화 |
 | KV 캐시 정밀도 | `OLLAMA_KV_CACHE_TYPE` (f16 / q8_0 / q4_0) | 메모리 절감과 속도·품질 변화 |
 | 요청 크기 | Hermes 도구 정의 유무 (`platform_toolsets.api_server`) | 입력 토큰 수가 첫 응답 시간에 주는 영향 (44KB vs 2.8KB) |
-| 부하 중 체감 지연 | k6 부하를 거는 동안 Playwright로 화면 사용 | 서버 지표와 사용자 체감의 차이 (네트워크·렌더링 지연) |
 
 실험 변수는 모두 `.env`에서 바꿔가며 측정합니다.
 
@@ -182,7 +178,7 @@ flowchart LR
 - **타임아웃**: 60초 (기준 응답 시간 20초 × 3, 모든 측정에 같은 값)
 - **상태마다 1회씩 측정**했습니다. `hog`처럼 건수가 적은 결과는 실행마다 몇 건씩 달라질 수 있습니다.
 - `basic`의 After는 백엔드를 거친 결과입니다. 실제 모델로 Caddy의 제한만 켠 `basic`은 측정하지 않았습니다(가짜 모델 결과는 [llm/gateway/README.md](llm/gateway/README.md#전후-비교-가짜-모델)).
-- 새로고침처럼 연결이 끊겼다가 돌아오는 경우는 부하 시나리오에 없고, 통합 테스트로 확인했습니다.
+- 새로고침처럼 연결이 끊겼다가 돌아오는 경우는 부하 시나리오에 없고, 통합 테스트와 [화면 테스트](loadtest/README.md#화면-테스트-playwright)로 확인합니다.
 - 재현 방법은 [loadtest/README.md](loadtest/README.md#전후-비교)에 있습니다.
 
 ## 트러블슈팅
@@ -266,6 +262,9 @@ k6는 `max_tokens: 256`을 보냈는데 411·425토큰짜리 응답이 나왔습
 **`.env`를 바꿔도 실행 중인 컨테이너에는 반영되지 않음**
 API 키를 바꾼 뒤 k6 요청이 모두 401로 거절됐습니다. k6는 매번 새로 만들어져 새 키를 읽지만, Hermes는 처음 만들어질 때의 키를 그대로 갖고 있었습니다. `docker compose up -d --force-recreate hermes`로 컨테이너를 다시 만들어 해결했습니다.
 
+**브라우저에서만 403이 돌아옴**
+채팅 화면을 백엔드 없이(`CHAT_UPSTREAM=hermes`) 써 보니 k6와 curl은 되는데 브라우저 요청만 403으로 거절됐습니다. 브라우저는 POST 요청에 `Origin` 헤더를 붙이고, Hermes는 허용하지 않은 `Origin`이 있는 요청을 막기 때문입니다. 키는 게이트웨이가 이미 확인하므로, 게이트웨이가 Hermes로 보낼 때 이 헤더를 빼게 했습니다.
+
 ## 빠른 시작
 
 요구사항: Docker, Docker Compose, Docker 메모리 8GB 이상(10GB 권장), GPU 불필요
@@ -281,10 +280,10 @@ compose 파일을 도메인별 폴더로 나누고, 루트 `compose.yaml`이 inc
 
 | 파일 | 도메인 | 구성 | profile |
 |---|---|---|---|
-| `compose.yaml` | LLM 서비스 | Ollama, Hermes, Gateway | (항상) |
-| `monitoring/compose.yaml` | 시스템 지표 | Prometheus, Grafana, cAdvisor, Pushgateway | `monitoring` |
+| `compose.yaml` | LLM 서비스 | Ollama, Hermes, Backend, Gateway, Web | (항상) |
+| `monitoring/compose.yaml` | 시스템 지표 | Prometheus, Grafana, cAdvisor | `monitoring` |
 | `llm/observability/compose.yaml` | 요청 추적 | Langfuse (원인 분석할 때만) | `langfuse` |
-| `loadtest/compose.yaml` | 부하 도구 | smoke, k6, Playwright | `loadtest` (`run`으로 실행) |
+| `loadtest/compose.yaml` | 테스트 도구 | smoke, k6, Playwright | `loadtest` (`run`으로 실행) |
 
 ```bash
 cp .env.example .env                       # 로컬 기본값이 채워져 있어 그대로 실행 가능
@@ -294,7 +293,7 @@ docker compose --profile monitoring up -d  # LLM 서비스 + 모니터링. 첫 �
 | 하고 싶은 것 | 명령 |
 |---|---|
 | LLM 서비스만 | `docker compose up -d` |
-| 모니터링 → Langfuse로 바꾸기 (원인 분석) | `docker compose stop prometheus grafana pushgateway cadvisor` 후 `docker compose --profile langfuse up -d` |
+| 모니터링 → Langfuse로 바꾸기 (원인 분석) | `docker compose stop prometheus grafana cadvisor` 후 `docker compose --profile langfuse up -d` |
 | Langfuse → 모니터링으로 되돌리기 (본 측정) | `docker compose stop langfuse-web langfuse-worker postgres clickhouse redis minio` 후 `docker compose --profile monitoring up -d` |
 | 전체 종료 | `docker compose --profile "*" down` |
 
@@ -305,7 +304,7 @@ docker compose --profile monitoring up -d  # LLM 서비스 + 모니터링. 첫 �
 | Ollama: 모델 2.5GB + 64k KV 캐시(`q4_0`) 2.4GB × 동시 처리 수 + 작업 공간 0.5GB | 약 5.4GB | 약 7.8GB |
 | Hermes | 약 0.5GB | 약 0.5GB |
 | Gateway (Caddy) | 약 0.01GB | 약 0.01GB |
-| 모니터링 4개 | 약 0.5GB | 약 0.5GB |
+| 모니터링 3개 | 약 0.5GB | 약 0.5GB |
 | Langfuse 6개 (ClickHouse 상한 1.5GB) | 약 2.5GB | 약 2.5GB |
 | **LLM 서비스 + 모니터링 (본 측정)** | **약 6.4GB** | **약 8.8GB** |
 | **LLM 서비스 + Langfuse (원인 분석)** | **약 8.4GB** | **약 10.8GB** |
@@ -332,14 +331,14 @@ docker compose run --rm k6 run /scripts/chat.js                    # Gateway 경
 docker compose run --rm -e SCENARIO=resubmit k6 run /scripts/chat.js   # 과부하 시나리오: control | resubmit | hog
 docker compose run --rm -e TARGET=hermes k6 run /scripts/chat.js   # Hermes 직접 (게이트웨이 비용 비교)
 docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직접 (기준선)
-docker compose run --rm -e SCENARIO=k6-10vus playwright              # k6 부하 중 브라우저 체감 지연
+docker compose run --rm playwright                                 # 채팅 화면 테스트 (질문하기, 새로고침)
 ```
 
 | 서비스 | 주소 |
 |---|---|
+| 채팅 화면 | http://localhost:8080 (첫 화면에서 `.env`의 `GATEWAY_API_KEY` 입력) |
 | Grafana | http://localhost:3001 (대시보드: "LLM 서비스 부하 테스트") |
 | Prometheus | http://localhost:9090 |
-| Pushgateway | http://localhost:9091 |
 | Gateway API | http://localhost:8080/v1 (키: `.env`의 `GATEWAY_API_KEY`) |
 | Hermes API | http://localhost:8642/v1 |
 | Ollama | http://localhost:11434 |
@@ -349,18 +348,19 @@ Langfuse (원인 분석할 때만, 처음 한 번 플러그인 설치 필요): [
 ## 디렉터리 구조
 
 ```
-├─ compose.yaml                   # LLM 서비스 (Ollama, Hermes, Gateway) + 도메인별 compose include
+├─ compose.yaml                   # LLM 서비스 (Ollama, Hermes, Backend, Gateway, Web) + 도메인별 compose include
 ├─ llm/
 │  ├─ serving/                    # Ollama 서비스용 모델 정의 (Modelfile)와 시작 스크립트
 │  ├─ orchestration/              # Hermes 설정 (모델, 실행 예산)
 │  ├─ gateway/                    # API 게이트웨이 (Caddyfile)
 │  ├─ mcp-server/                 # MCP 도구 (구현 예정)
 │  └─ observability/              # Langfuse (원인 분석할 때만, 별도 compose)
-├─ monitoring/                    # Prometheus, Grafana, cAdvisor, Pushgateway (별도 compose)
+├─ monitoring/                    # Prometheus, Grafana, cAdvisor (별도 compose)
+├─ back-end/                      # 답변 생성 관리 (Spring WebFlux)
 ├─ loadtest/
 │  ├─ k6/                         # 서버 부하 시나리오
-│  └─ playwright/                 # 브라우저 체감 지연 측정
-└─ front-end/                     # 채팅 화면 (구현 예정, 측정 규약은 README)
+│  └─ playwright/                 # 채팅 화면 테스트
+└─ front-end/                     # 채팅 화면 (Vue)
 ```
 
 ## 범위
