@@ -1,16 +1,16 @@
-# 부하 테스트와 화면 테스트. docker compose up 에는 포함되지 않고, 필요할 때만 실행
+# 전체를 띄워야 하는 테스트. docker compose up 에는 포함되지 않고, 필요할 때만 실행
 #   실행하면 Ollama(모델 등록) → Hermes → Backend → Gateway 순서로 준비될 때까지 기다린 뒤 시작
-#   smoke      : 단일 요청 점검. 같은 질문을 Ollama 직접 / Hermes 경유 / Gateway 경유로 보내 구간별 TTFT 비교
+#   smoke      (smoke/) : 단일 요청 점검. 같은 질문을 Ollama 직접 / Hermes 경유 / Gateway 경유로 보내 구간별 TTFT 비교
 #     docker compose run --rm smoke
-#   k6         : 서버 부하 (가상 사용자 다수)
+#   k6         (load/)  : 서버 부하 (가상 사용자 다수)
 #     docker compose run --rm k6 run /scripts/chat.js
-#   playwright : 실제 브라우저로 채팅 화면을 사용. 화면이 있어야만 확인할 수 있는 것만 테스트
+#   playwright (e2e/)   : 실제 브라우저로 채팅 화면을 사용. 화면이 있어야만 확인할 수 있는 것만 테스트
 #     docker compose run --rm playwright
 
 services:
   smoke:
     image: python:3.12-slim
-    profiles: [loadtest]
+    profiles: [test]
     depends_on:
       gateway:
         condition: service_healthy
@@ -25,18 +25,18 @@ services:
 
   k6:
     image: grafana/k6:latest
-    profiles: [loadtest]
+    profiles: [test]
     depends_on:
       gateway:
         condition: service_healthy                  # 모델 준비 전에 측정하면 결과가 전부 실패로 왜곡됨
     user: "${HERMES_UID}:${HERMES_GID}"             # 결과 파일을 호스트 사용자 소유로 생성
-    # k6 실행 + 결과를 ./results 에 텍스트로 저장
+    # k6 실행 + 결과를 load/results 에 텍스트로 저장
     # 실행 전 줄 끝의 \r을 지움: Windows에서 CRLF로 받은 파일이어도 그대로 동작
     entrypoint: ["sh", "-c", "tr -d '\\r' < /scripts/run.sh > /tmp/run.sh && exec sh /tmp/run.sh \"$$@\"", "run.sh"]
     volumes:
-      - ./k6:/scripts:ro
+      - ./load:/scripts:ro
       - ../monitoring/grafana/dashboards:/dashboards:ro   # 테스트 후 대시보드 데이터 저장에 쓰는 패널 쿼리
-      - ./results:/results                          # 결과 파일 (git 제외)
+      - ./load/results:/results                        # 결과 파일 (git 제외)
     environment:
       TARGET: ${LOADTEST_TARGET}                    # gateway | hermes | ollama (구간별 비용 비교용)
       MODEL: harness-chat   # Hermes와 같은 모델·설정으로 비교 (llm/serving/Modelfile)
@@ -66,14 +66,14 @@ services:
 
   playwright:
     image: mcr.microsoft.com/playwright:v1.66.1-noble   # package.json의 @playwright/test와 같은 버전
-    profiles: [loadtest]
+    profiles: [test]
     depends_on:
       gateway:
         condition: service_healthy
     ipc: host                                           # Chromium 메모리 부족 방지 (Playwright 권장)
     working_dir: /work
     volumes:
-      - ./playwright:/work
+      - ./e2e:/work
       - /work/node_modules                              # 호스트의 node_modules와 분리
     environment:
       BASE_URL: http://gateway:8080

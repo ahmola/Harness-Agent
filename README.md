@@ -19,7 +19,7 @@
 ```mermaid
 flowchart LR
     K[k6<br/>서버 부하]
-    W[Playwright<br/>화면 테스트]
+    W[Playwright<br/>E2E 테스트]
     subgraph SV[테스트 대상: LLM 서비스]
         F[Web<br/>Vue 채팅 화면]
         A[API Gateway<br/>Caddy]
@@ -50,7 +50,7 @@ flowchart LR
 | 구분 | 구성요소 | 역할 |
 |---|---|---|
 | **부하 생성** | k6 | 동시 사용자를 단계적으로 늘리며 스트리밍 요청 |
-| **화면 테스트** | Playwright | 실제 브라우저로 질문하고 새로고침. 부하는 만들지 않음 |
+| **E2E 테스트** | Playwright | 실제 브라우저로 질문하고 새로고침. 부하는 만들지 않음 |
 | **테스트 대상** | Web (Vue) | 채팅 화면. 답변을 스트리밍으로 표시하고, 새로고침해도 이어서 보여줌 ([front-end/README.md](front-end/README.md)) |
 | | API Gateway (Caddy) | 클라이언트의 진입점. 키 확인·교체(클라이언트는 Hermes 키를 모름), 스트리밍 중계, 요청 지표. 백엔드 없이 비교할 때는 전체 동시 요청 제한도 맡음. 서비스 로직은 두지 않음 |
 | | Backend (Spring WebFlux) | 답변 생성 관리. 다시 보낸 요청을 진행 중인 답변에 이어 붙이고, 사용자별·전체 생성 수를 제한 ([back-end/README.md](back-end/README.md)) |
@@ -74,7 +74,7 @@ flowchart LR
 
 | 지표 | 의미 | 출처 |
 |---|---|---|
-| TTFT | 첫 토큰까지 시간. 사용자가 체감하는 응답 시작 속도 | smoke (요청 1건), 화면 테스트 (첫 글자가 보일 때까지) |
+| TTFT | 첫 토큰까지 시간. 사용자가 체감하는 응답 시작 속도 | smoke (요청 1건), E2E 테스트 (첫 글자가 보일 때까지) |
 | 응답 시간 p50 / p95 | 전체 응답 시간 분포 | k6 |
 | 초당 토큰 수 | 생성 속도 | k6 |
 | 처리량 | 초당 완료 요청 수 | k6 |
@@ -118,7 +118,7 @@ flowchart LR
 | `resubmit` | 답변을 기다리던 중 같은 세션으로 다시 보냄 (중복 클릭, 다른 탭) | 중복 요청이 거절되거나 같은 답변을 또 생성하는지, 일반 사용자가 얼마나 밀리는지 |
 | `hog` | 한 사용자가 여러 대화를 동시에 보냄 | 일반 사용자의 응답 시간과 타임아웃이 얼마나 나빠지는지 |
 
-**비교는 절대값이 아니라 상대값으로** 합니다. 노트북(CPU)과 서버(GPU)의 속도는 다르지만, 같은 환경에서 부하 조절 전후의 굿풋·타임아웃 비율·응답 시간 배율은 비교할 수 있습니다. 클라이언트 타임아웃도 "대기열 없을 때 요청 1건 시간 × 3"으로 정해, 하드웨어가 바뀌어도 같은 의미가 되게 합니다(`LOADTEST_TIMEOUT_FACTOR`, 자세한 내용은 [loadtest/README.md](loadtest/README.md#타임아웃과-굿풋-하드웨어가-바뀌어도-같은-의미로)).
+**비교는 절대값이 아니라 상대값으로** 합니다. 노트북(CPU)과 서버(GPU)의 속도는 다르지만, 같은 환경에서 부하 조절 전후의 굿풋·타임아웃 비율·응답 시간 배율은 비교할 수 있습니다. 클라이언트 타임아웃도 "대기열 없을 때 요청 1건 시간 × 3"으로 정해, 하드웨어가 바뀌어도 같은 의미가 되게 합니다(`LOADTEST_TIMEOUT_FACTOR`, 자세한 내용은 [tests/load/README.md](tests/load/README.md#타임아웃과-굿풋-하드웨어가-바뀌어도-같은-의미로)).
 
 ## 결과
 
@@ -178,8 +178,8 @@ flowchart LR
 - **타임아웃**: 60초 (기준 응답 시간 20초 × 3, 모든 측정에 같은 값)
 - **상태마다 1회씩 측정**했습니다. `hog`처럼 건수가 적은 결과는 실행마다 몇 건씩 달라질 수 있습니다.
 - `basic`의 After는 백엔드를 거친 결과입니다. 실제 모델로 Caddy의 제한만 켠 `basic`은 측정하지 않았습니다(가짜 모델 결과는 [llm/gateway/README.md](llm/gateway/README.md#전후-비교-가짜-모델)).
-- 새로고침처럼 연결이 끊겼다가 돌아오는 경우는 부하 시나리오에 없고, 통합 테스트와 [화면 테스트](loadtest/README.md#화면-테스트-playwright)로 확인합니다.
-- 재현 방법은 [loadtest/README.md](loadtest/README.md#전후-비교)에 있습니다.
+- 새로고침처럼 연결이 끊겼다가 돌아오는 경우는 부하 시나리오에 없고, 통합 테스트와 [E2E 테스트](tests/README.md#e2e-playwright)로 확인합니다.
+- 재현 방법은 [tests/load/README.md](tests/load/README.md#전후-비교)에 있습니다.
 
 ## 트러블슈팅
 
@@ -254,7 +254,7 @@ k6는 `max_tokens: 256`을 보냈는데 411·425토큰짜리 응답이 나왔습
 처음에는 상한을 256으로 걸어 응답 시간을 줄이려 했지만, 이는 시스템을 빠르게 한 것이 아니라 일을 덜 시켜 답을 자른 것이라 개선으로 보지 않기로 했습니다. 실제 서비스의 출력 상한은 평소에는 걸리지 않는 보호장치입니다. 그래서 `llm/serving/Modelfile`에 원본 모델과 넉넉한 상한(`num_predict` 2048)을 넣은 서비스용 모델(`harness-chat`)을 정의해 폭주만 막고, 부하 도구는 `max_tokens`를 보내지 않아 모델이 원래 길이대로 답하게 했습니다.
 
 **입력 토큰이 1~34로 기록됨 (프롬프트 캐시)**
-시스템 프롬프트가 약 3,000자인데 입력 토큰이 1~34로 기록됐습니다. Ollama는 직전 요청과 앞부분이 같으면 그 부분의 KV 캐시를 재사용하고, 새로 계산한 토큰 수만 보고합니다. 첫 요청만 731토큰이었습니다. 그래서 이 값은 "모델이 읽은 입력 크기"가 아니라 "새로 계산한 입력 크기"이고, 시스템 프롬프트를 줄여도 지금은 효과가 작습니다. 또 당시 k6 질문은 3개뿐이고 모든 사용자가 같은 순서로 보내서, 질문까지 통째로 캐시된 요청(1토큰)이 많았습니다. 실제 서비스보다 캐시가 잘 맞는 조건이라, 질문을 고유 질문 50개 + 확인용 반복 질문 3개로 바꾸고 테스트 전체 순번으로 고르게 했습니다(`loadtest/k6/prompts.json`).
+시스템 프롬프트가 약 3,000자인데 입력 토큰이 1~34로 기록됐습니다. Ollama는 직전 요청과 앞부분이 같으면 그 부분의 KV 캐시를 재사용하고, 새로 계산한 토큰 수만 보고합니다. 첫 요청만 731토큰이었습니다. 그래서 이 값은 "모델이 읽은 입력 크기"가 아니라 "새로 계산한 입력 크기"이고, 시스템 프롬프트를 줄여도 지금은 효과가 작습니다. 또 당시 k6 질문은 3개뿐이고 모든 사용자가 같은 순서로 보내서, 질문까지 통째로 캐시된 요청(1토큰)이 많았습니다. 실제 서비스보다 캐시가 잘 맞는 조건이라, 질문을 고유 질문 50개 + 확인용 반복 질문 3개로 바꾸고 테스트 전체 순번으로 고르게 했습니다(`tests/load/prompts.json`).
 
 **LLM 게이트웨이를 붙였다가 API 게이트웨이로 바꿈**
 처음에는 Hermes 앞에 오픈소스 LLM 게이트웨이(LiteLLM)를 붙였습니다. 띄워서 확인해 보니 LiteLLM의 TTFT 지표가 Hermes의 빈 첫 조각을 첫 토큰으로 세서 3.5초짜리 요청을 0.07초로 기록했고, 동시 실행 제한에 걸린 요청도 LiteLLM 자체 재시도 때문에 4~5초 뒤에야 거절됐습니다. 둘 다 보완할 수는 있었지만, 이 문제들을 계기로 위치와 역할을 다시 따져 봤습니다. LLM 게이트웨이는 원래 에이전트 **뒤**, 모델 앞에서 모델 교체·모델 호출 관리를 맡는 계층입니다. 그런데 모델 호출 분석은 Langfuse가, 모델 교체와 장애 시 전환은 Hermes가 이미 하고 있었습니다. 결국 이 자리에 필요한 일은 키 확인, 스트리밍 중계, 동시 요청 제한, 지표라는 **API 게이트웨이**의 역할이었습니다. 그래서 LiteLLM을 빼고 Caddy로 바꿨습니다. Caddy는 설정 몇 줄로 위 기능을 모두 제공하고(Prometheus 지표 내장, 추가 플러그인 없음), 메모리는 약 10MB로 LiteLLM(0.6~0.8GB)보다 훨씬 적습니다. 거치는 비용은 요청당 0.01초 미만이었습니다.
@@ -283,7 +283,7 @@ compose 파일을 도메인별 폴더로 나누고, 루트 `compose.yaml`이 inc
 | `compose.yaml` | LLM 서비스 | Ollama, Hermes, Backend, Gateway, Web | (항상) |
 | `monitoring/compose.yaml` | 시스템 지표 | Prometheus, Grafana, cAdvisor | `monitoring` |
 | `llm/observability/compose.yaml` | 요청 추적 | Langfuse (원인 분석할 때만) | `langfuse` |
-| `loadtest/compose.yaml` | 테스트 도구 | smoke, k6, Playwright | `loadtest` (`run`으로 실행) |
+| `tests/compose.yaml` | 테스트 도구 | smoke, k6, Playwright | `test` (`run`으로 실행) |
 
 ```bash
 cp .env.example .env                       # 로컬 기본값이 채워져 있어 그대로 실행 가능
@@ -327,11 +327,11 @@ GPU 없이 CPU만으로 돌아가는 `qwen3:4b` 2507 instruct(약 2.5GB)를 씁�
 
 ```bash
 docker compose run --rm smoke                                        # 먼저 요청 한 건 점검 (Ollama 직접 / Hermes / Gateway)
-docker compose run --rm k6 run /scripts/chat.js                    # Gateway 경유 (결과: loadtest/results/*.txt, 대시보드 데이터 *.json)
+docker compose run --rm k6 run /scripts/chat.js                    # Gateway 경유 (결과: tests/load/results/*.txt, 대시보드 데이터 *.json)
 docker compose run --rm -e SCENARIO=resubmit k6 run /scripts/chat.js   # 과부하 시나리오: control | resubmit | hog
 docker compose run --rm -e TARGET=hermes k6 run /scripts/chat.js   # Hermes 직접 (게이트웨이 비용 비교)
 docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js   # Ollama 직접 (기준선)
-docker compose run --rm playwright                                 # 채팅 화면 테스트 (질문하기, 새로고침)
+docker compose run --rm playwright                                 # E2E 테스트 (질문하기, 새로고침)
 ```
 
 | 서비스 | 주소 |
@@ -357,10 +357,11 @@ Langfuse (원인 분석할 때만, 처음 한 번 플러그인 설치 필요): [
 │  └─ observability/              # Langfuse (원인 분석할 때만, 별도 compose)
 ├─ monitoring/                    # Prometheus, Grafana, cAdvisor (별도 compose)
 ├─ back-end/                      # 답변 생성 관리 (Spring WebFlux)
-├─ loadtest/
-│  ├─ k6/                         # 서버 부하 시나리오
-│  └─ playwright/                 # 채팅 화면 테스트
-└─ front-end/                     # 채팅 화면 (Vue)
+├─ front-end/                     # 채팅 화면 (Vue)
+└─ tests/                         # 전체를 띄워야 하는 테스트 (단위·통합 테스트는 각 코드 옆에)
+   ├─ e2e/                        # 화면부터 모델까지 맞게 동작하는지 (Playwright)
+   ├─ load/                       # 사용자가 몰려도 버티는지 (k6)
+   └─ smoke/                      # 부하 전 단일 요청 점검
 ```
 
 ## 범위

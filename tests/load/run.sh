@@ -1,5 +1,5 @@
 #!/bin/sh
-# k6를 실행하고 결과를 loadtest/results/ 에 저장 (화면에도 그대로 출력)
+# k6를 실행하고 결과를 tests/load/results/ 에 저장 (화면에도 그대로 출력)
 #   <UTC 시각>_<대상>_<시나리오>_np<OLLAMA_NUM_PARALLEL>_max<GATEWAY_MAX_CONCURRENT>_<CHAT_UPSTREAM>.txt  : k6 요약 (진행 표시는 시나리오별 마지막 줄만)
 #   같은 이름의 .json                                         : 테스트 구간의 Grafana 대시보드 데이터
 set -o pipefail
@@ -47,14 +47,14 @@ export_dashboard() {
   sleep 10
   env -u K6_OUT START="$1" END="$2" OUT="$JSON" \
     k6 run --quiet --no-usage-report /scripts/export-dashboard.js >&2 \
-    && [ -f "$JSON" ] && echo "대시보드 데이터: loadtest/results/${NAME}.json" >&2
+    && [ -f "$JSON" ] && echo "대시보드 데이터: tests/load/results/${NAME}.json" >&2
 }
 
 mkdir -p /results
 
 # 결과 폴더에 쓸 수 없으면 테스트는 그대로 돌리고 화면에만 출력
 if ! write_header "$@" > "$TXT" 2>/dev/null; then
-  echo "경고: loadtest/results 에 쓸 수 없어 결과를 화면에만 출력합니다." \
+  echo "경고: tests/load/results 에 쓸 수 없어 결과를 화면에만 출력합니다." \
        ".env의 HERMES_UID/HERMES_GID가 호스트의 id -u / id -g 와 같은지 확인하세요." >&2
   exec k6 "$@"
 fi
@@ -63,7 +63,7 @@ start=$(date +%s)
 k6 "$@" 2>&1 | tee /dev/stderr | drop_progress >> "$TXT"
 status=$?
 end=$(date +%s)
-echo "결과 저장: loadtest/results/${NAME}.txt" >&2
+echo "결과 저장: tests/load/results/${NAME}.txt" >&2
 
 export_dashboard "$start" "$end"
 exit $status
