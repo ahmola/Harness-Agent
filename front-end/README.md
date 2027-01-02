@@ -14,19 +14,26 @@ API 키를 한 번 입력하면 질문하고 답변을 받을 수 있는 채팅 
 - **화면과 게이트웨이를 나눈 이유:** 게이트웨이는 키 확인과 중계만 맡습니다. 화면을 고쳐 다시 배포해도 게이트웨이를 재시작하지 않으므로 진행 중인 답변이 끊기지 않습니다.
 - **주소는 하나인 이유:** 화면과 API의 주소가 같아 CORS 설정이 필요 없습니다.
 
-`src/`는 역할별로 나눕니다.
-
-| 위치 | 역할 |
-|---|---|
-| `App.vue` | 키가 있으면 대화 화면, 없으면 키 입력 화면 |
-| `views/` | 화면 하나 전체. `ApiKeyView`(`/v1/models`를 호출해 맞는 키인지 확인), `ChatView` |
-| `components/` | 화면을 이루는 조각. `ChatMessages`(질문과 답변), `ChatInput`(입력칸) |
-| `composables/useChat.js` | 화면과 분리한 대화 로직. 질문 보내기, 답변 받기, 새로고침 후 이어 받기 |
-| `api/chat.js` | API 호출과 스트리밍 읽기 |
-| `utils/storage.js` | 브라우저에 저장하는 값 |
-| `assets/style.css` | 디자인 |
-
-`Dockerfile`이 화면을 빌드하고, 그 파일을 `Caddyfile` 설정의 웹서버에 담습니다.
+```
+front-end/
+├─ src/                        # 역할별로 나눔
+│  ├─ main.js                  # 시작점
+│  ├─ App.vue                  # 키가 있으면 대화 화면, 없으면 키 입력 화면
+│  ├─ views/                   # 화면 하나 전체
+│  │  ├─ ApiKeyView.vue        #   키 입력. /v1/models를 호출해 맞는 키인지 확인
+│  │  └─ ChatView.vue          #   대화. 아래 조각과 로직을 연결
+│  ├─ components/              # 화면을 이루는 조각
+│  │  ├─ ChatMessages.vue      #   질문과 답변, 자동 스크롤
+│  │  └─ ChatInput.vue         #   입력칸과 보내기 버튼
+│  ├─ composables/useChat.js   # 화면과 분리한 대화 로직. 보내기, 받기, 새로고침 후 이어 받기
+│  ├─ api/chat.js              # API 호출과 스트리밍 읽기
+│  ├─ utils/storage.js         # 브라우저에 저장하는 값
+│  └─ assets/style.css         # 디자인
+├─ vite.config.js              # 개발 서버. /v1 요청을 게이트웨이로 넘김
+├─ eslint.config.js            # 정적 검사 규칙
+├─ Dockerfile                  # 화면을 빌드해 웹서버에 담음
+└─ Caddyfile                   # 웹서버 설정. 파일 제공, 캐시, 보안 헤더
+```
 
 ## 스트리밍
 

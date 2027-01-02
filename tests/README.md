@@ -10,7 +10,25 @@
 
 E2E와 부하 테스트는 거치는 범위는 같지만 목적이 다릅니다. 부하는 k6만 만듭니다. 브라우저 하나가 메모리를 수백 MB씩 써서, 브라우저로 부하를 만들면 모델과 자원을 나눠 쓰게 되어 결과가 왜곡되기 때문입니다.
 
-모두 Docker Compose로 실행합니다(`tests/compose.yaml`). 명령은 레포 루트에서 실행하며, LLM 서비스가 준비될 때까지 기다린 뒤 시작합니다.
+## 구조
+
+```
+tests/
+├─ compose.yaml               # smoke, k6, playwright 실행 환경
+├─ e2e/
+│  ├─ chat.spec.js            # 테스트 2개: 질문하기, 새로고침
+│  └─ playwright.config.js    # 주소, 타임아웃
+├─ load/
+│  ├─ chat.js                 # k6 진입점
+│  ├─ lib/                    # 시나리오, 사용자 행동, 요청, 지표
+│  ├─ prompts.json            # 질문 목록
+│  ├─ run.sh                  # k6 실행과 결과 저장
+│  ├─ export-dashboard.js     # 테스트 구간의 대시보드 데이터 저장
+│  └─ results/                # 결과 파일 (git 제외)
+└─ smoke/smoke.py             # 단일 요청 점검
+```
+
+모두 Docker Compose로 실행합니다. 명령은 레포 루트에서 실행하며, LLM 서비스가 준비될 때까지 기다린 뒤 시작합니다.
 
 ## E2E (Playwright)
 

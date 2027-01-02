@@ -17,7 +17,7 @@ services:
     volumes:
       - ./smoke:/smoke:ro
     environment:
-      MODEL: harness-chat   # Hermes와 같은 모델·설정으로 비교 (llm/serving/Modelfile)
+      MODEL: harness-chat   # Hermes와 같은 모델·설정으로 비교 (harness/serving/Modelfile)
       HERMES_API_KEY: ${HERMES_API_KEY}
       GATEWAY_API_KEY: ${GATEWAY_API_KEY}
       PYTHONUNBUFFERED: "1"
@@ -39,7 +39,7 @@ services:
       - ./load/results:/results                        # 결과 파일 (git 제외)
     environment:
       TARGET: ${LOADTEST_TARGET}                    # gateway | hermes | ollama (구간별 비용 비교용)
-      MODEL: harness-chat   # Hermes와 같은 모델·설정으로 비교 (llm/serving/Modelfile)
+      MODEL: harness-chat   # Hermes와 같은 모델·설정으로 비교 (harness/serving/Modelfile)
       HERMES_API_KEY: ${HERMES_API_KEY}
       GATEWAY_API_KEY: ${GATEWAY_API_KEY}
       # 시나리오와 타임아웃 (.env에 없으면 기본값)

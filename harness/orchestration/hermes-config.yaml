@@ -2,7 +2,7 @@
 # 전체 옵션: 컨테이너 안 /opt/hermes/cli-config.yaml.example
 
 model:
-  default: "harness-chat"  # llm/serving/Modelfile에서 정의한 서비스용 모델
+  default: "harness-chat"  # harness/serving/Modelfile에서 정의한 서비스용 모델
   provider: "custom"                 # OpenAI 호환 엔드포인트 (Ollama)
   base_url: "http://ollama:11434/v1"
   api_key: "ollama"                  # Ollama는 검사하지 않지만 빈 값이면 안 됨
@@ -23,7 +23,7 @@ auxiliary:
 #   platform_toolsets.api_server는 Hermes 자체의 OpenAI 호환 API 기능 이름 (gateway/와 별개)
 #   기본값은 도구 19개 정의를 매 요청에 실어 보내 "안녕" 한 마디도 약 44KB(약 1만 2천 토큰)가 됨
 #   → 비우면 약 2.8KB. GPU 없이도 첫 응답까지 걸리는 시간이 크게 줄어듦
-#   MCP 도구 시나리오를 만들 때 여기에 해당 도구만 추가
+#   도구가 필요해지면 여기에 해당 도구만 추가
 platform_toolsets:
   api_server: []
 

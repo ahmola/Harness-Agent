@@ -93,7 +93,7 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 2. `.env`의 두 값을 바꾸고 `docker compose up -d gateway`로 반영합니다. 어느 상태인지는 `docker compose logs gateway` 첫 두 줄에서 확인합니다.
 3. 상태마다 같은 시나리오를 실행합니다. 상태는 결과 파일 이름에 남습니다.
 
-실제 모델로 측정한 결과는 [루트 README](../../README.md#결과)에 있습니다.
+실제 모델로 측정한 결과는 [docs/results.md](../../docs/results.md)에 있습니다.
 
 ## 측정 지표
 
@@ -154,4 +154,4 @@ tests/load/results/20261230-010956_gateway_basic_np1_max0_hermes.json   # 테스
 
 ## 시작 전 확인 (k6 `setup`)
 
-부하를 걸기 전에 대상의 `/v1/models`를 한 번 호출합니다. 401이나 연결 실패면 요청 1건만 보내고 원인과 함께 바로 중단합니다. 통과하면 기준 응답 시간을 측정하고 타임아웃을 정합니다(위 "타임아웃과 굿풋" 참고). 이 준비 단계는 모델 로딩까지 포함해 수 분 걸릴 수 있어, k6 기본 제한(60초) 대신 15분을 줍니다(`setupTimeout`). Hermes의 401은 대부분 Hermes 데이터 폴더의 `.env`(`/opt/data/.env`)에 남은 예전 `API_SERVER_KEY` 때문입니다(루트 README 트러블슈팅 참고).
+부하를 걸기 전에 대상의 `/v1/models`를 한 번 호출합니다. 401이나 연결 실패면 요청 1건만 보내고 원인과 함께 바로 중단합니다. 통과하면 기준 응답 시간을 측정하고 타임아웃을 정합니다(위 "타임아웃과 굿풋" 참고). 이 준비 단계는 모델 로딩까지 포함해 수 분 걸릴 수 있어, k6 기본 제한(60초) 대신 15분을 줍니다(`setupTimeout`). Hermes의 401은 대부분 Hermes 데이터 폴더의 `.env`(`/opt/data/.env`)에 남은 예전 `API_SERVER_KEY` 때문입니다([트러블슈팅](../../docs/troubleshooting.md#hermes-데이터-폴더의-env가-compose-환경-변수를-덮어씀)).

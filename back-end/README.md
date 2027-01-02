@@ -18,16 +18,6 @@ Caddy는 연결을 세고, 백엔드는 답변 생성을 관리합니다. 새로
 
 Hermes에도 진행 중인 실행에 다시 붙는 `/v1/runs` API가 있습니다. 하지만 OpenAI 형식이 아니고, 클라이언트가 실행 ID를 기억해야 하며, 사용자별 제한이 없습니다. 이 서비스는 클라이언트가 쓰는 OpenAI 형식(`/v1/chat/completions`)을 그대로 두고 문제를 풉니다.
 
-## 진행 상황
-
-| 단계 | 내용 | 상태 |
-|---|---|---|
-| 1 | 스트리밍 중계, 연결이 끊기면 Hermes 요청도 취소 | 완료 |
-| 2 | 진행 중인 답변에 이어 붙이기, 연결이 끊긴 뒤 잠시 유지 | 완료 |
-| 3 | 사용자별(429)·전체(503) 생성 수 제한 | 완료 |
-| 4 | Docker Compose·Caddy·지표 연결 | 완료 |
-| 5 | 실제 모델로 k6 전후 비교 | 완료 ([결과](../README.md#결과)) |
-
 ## 왜 WebFlux인가
 
 - 답변 하나가 수십 초 걸리므로, 기다리는 동안 스레드를 붙잡지 않습니다.
@@ -73,16 +63,38 @@ Hermes에도 진행 중인 실행에 다시 붙는 `/v1/runs` API가 있습니�
 
 ## 구조
 
-| 클래스 | 역할 |
-|---|---|
-| `chat/ChatController` | 요청을 받고 응답 조각을 그대로 흘려보냄. 본문은 해석하지 않음 |
-| `generation/GenerationRegistry` | 생성 중인 답변 목록. 새로 생성할지 이어 붙일지 결정 |
-| `generation/GenerationLimiter` | 생성 중인 답변 수를 전체와 사용자별로 세고 한도를 넘으면 거절 |
-| `generation/GenerationMetrics` | 요청 처리 결과와 생성 중인 답변 수를 지표로 남김 |
-| `generation/Generation` | 답변 1개를 여러 연결이 나눠 보게 함. 모두 떠나면 유예 시간 뒤 취소 |
-| `chat/ChatExceptionHandler` | 거절과 오류를 OpenAI 형식으로 바꿈 (429, 503, Hermes에 연결할 수 없으면 502) |
-| `hermes/HermesClient` | Hermes를 비동기로 호출. 구독이 취소되면 Hermes 연결도 끊음 |
-| `BackendProperties` | 설정값 (`application.yaml`의 `backend`) |
+```
+back-end/
+├─ src/main/java/com/harness/backend/
+│  ├─ chat/                       # HTTP 요청과 응답
+│  │  ├─ ChatController           #   요청을 받고 응답 조각을 그대로 흘려보냄. 본문은 해석하지 않음
+│  │  └─ ChatExceptionHandler     #   거절과 오류를 OpenAI 형식으로 바꿈 (429, 503, 502)
+│  ├─ generation/                 # 답변 생성 관리 (핵심)
+│  │  ├─ GenerationRegistry       #   생성 중인 답변 목록. 새로 생성할지 이어 붙일지 결정
+│  │  ├─ Generation               #   답변 1개를 여러 연결이 나눠 봄. 모두 떠나면 유예 시간 뒤 취소
+│  │  ├─ GenerationLimiter        #   생성 수를 전체와 사용자별로 세고 한도를 넘으면 거절
+│  │  ├─ GenerationMetrics        #   처리 결과와 생성 중인 답변 수를 지표로 남김
+│  │  ├─ ChatRequest              #   요청 1건. 같은 요청인지 비교하는 기준
+│  │  └─ RejectedException        #   거절과 그 이유
+│  ├─ hermes/                     # Hermes 호출
+│  │  ├─ HermesClient             #   비동기 호출. 구독이 취소되면 Hermes 연결도 끊음
+│  │  └─ AnswerPart               #   응답의 흐름 (상태·헤더 하나 + 본문 조각들)
+│  └─ BackendProperties           # 설정값 (application.yaml의 backend)
+├─ src/test/java/com/harness/backend/
+│  ├─ unit/                       # 단위 테스트
+│  └─ integration/                # 통합 테스트 (가짜 Hermes와 실제 HTTP로 통신)
+├─ config/spotbugs/exclude.xml    # 검토하고 제외한 경고와 이유
+├─ build.gradle
+└─ Dockerfile                     # JDK로 빌드하고 JRE 이미지에 담음
+```
+
+패키지는 한 방향으로만 의존합니다: `chat` → `generation` → `hermes`. 요청 1건은 이렇게 흐릅니다.
+
+```
+ChatController → GenerationRegistry ─┬─ 같은 답변을 생성 중 → 이어 붙임
+                                     └─ 없음 → GenerationLimiter ─┬─ 자리 있음 → HermesClient
+                                                                  └─ 꽉 참 → 429 / 503
+```
 
 클라이언트의 키는 Hermes로 넘기지 않고 `HERMES_API_KEY`로 바꿉니다. 이 서비스는 키를 검사하지 않으므로 게이트웨이 뒤에서만 사용합니다. `compose.yaml`에서도 포트를 열지 않습니다.
 
