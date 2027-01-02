@@ -105,7 +105,7 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 부하 배수 = 동시에 질문하는 사용자 수 ÷ OLLAMA_NUM_PARALLEL
 ```
 
-동시 처리 수가 1이면 사용자 5명은 5배입니다. 타임아웃이 기준 응답 시간의 3배이므로, 3배 안팎부터 무너지기 시작할 것으로 예상합니다.
+동시 처리 수가 1이면 사용자 5명은 5배입니다. 타임아웃이 기준 응답 시간의 3배이므로, 3배 안팎부터 무너지기 시작할 것으로 예상했습니다. 실제로 2배는 버티고 5배에서 무너졌습니다([측정 결과](../../docs/results.md#부하를-늘릴-때의-흐름-control-사용자-2--20명)).
 
 ```bash
 docker compose run --rm -e SCENARIO=control -e LOADTEST_USERS=2 k6 run /scripts/chat.js
@@ -122,7 +122,7 @@ docker compose run --rm -e SCENARIO=control -e LOADTEST_USERS=20 k6 run /scripts
 |---|---|---|
 | 성공 건수 | 늘다가 한계를 넘으면 떨어짐 | 한계를 넘어도 유지됨 |
 | 타임아웃 | 한계를 넘은 뒤 계속 늘어남 | 거의 없음 |
-| 거절 | 없음 | 부하와 함께 늘어남. **하드웨어를 늘려야 할 시점을 판단하는 근거** |
+| 거절 | 없음 (Hermes의 기본 상한인 10건을 넘으면 생김) | 부하와 함께 늘어남. **하드웨어를 늘려야 할 시점을 판단하는 근거** |
 
 ## 측정 지표
 
