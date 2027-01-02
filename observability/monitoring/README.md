@@ -1,4 +1,4 @@
-# System Observability
+# Monitoring (시스템 지표)
 
 Stack: Prometheus, Grafana, cAdvisor (+ GPU 사용 시 DCGM exporter)
 
@@ -7,6 +7,19 @@ Stack: Prometheus, Grafana, cAdvisor (+ GPU 사용 시 DCGM exporter)
 | Prometheus | 지표 저장. k6 결과를 remote write로 받음 | http://localhost:9090 |
 | Grafana | 대시보드. 데이터소스와 대시보드 자동 등록 | http://localhost:3001 |
 | cAdvisor | 컨테이너별 CPU·메모리 | (내부) |
+
+## 구조
+
+```
+monitoring/
+├─ compose.yaml                                 # Prometheus, Grafana, cAdvisor
+├─ prometheus/prometheus.yml                    # 수집 대상과 간격(5초)
+└─ grafana/
+   ├─ provisioning/
+   │  ├─ datasources/prometheus.yaml            # 데이터소스 자동 등록
+   │  └─ dashboards/dashboards.yaml             # 대시보드 폴더 자동 등록
+   └─ dashboards/llm-load-test.json             # 대시보드
+```
 
 ## 실행
 

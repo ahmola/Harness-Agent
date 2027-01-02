@@ -33,7 +33,7 @@ const ENDPOINTS = {
   },
   ollama: {
     url: 'http://ollama:11434/v1/chat/completions',
-    model: env('MODEL', 'harness-chat'),                   // Hermes와 같은 모델·설정 (llm/serving/Modelfile)
+    model: env('MODEL', 'harness-chat'),                   // Hermes와 같은 모델·설정 (harness/serving/Modelfile)
     headers: {},
   },
 };

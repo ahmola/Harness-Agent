@@ -1,8 +1,8 @@
 # API Gateway
 
-Stack: [Caddy](https://caddyserver.com/) `2.11.9` (공식 이미지, 설정은 `Caddyfile`, 시작할 때 `.env` 값을 바꿔 넣는 것은 `start.sh`)
+Stack: [Caddy](https://caddyserver.com/) `2.11.9` (공식 이미지)
 
-클라이언트(k6, 브라우저)의 진입점입니다. 회원, 대화 기록 같은 서비스 로직은 두지 않습니다.
+클라이언트(k6, 브라우저)의 진입점인 리버스 프록시입니다. 직접 만든 코드 없이 설정으로 풀 수 있는 일을 맡습니다. 회원, 대화 기록 같은 서비스 로직은 두지 않습니다.
 
 Hermes의 `api_server`(설정의 `platform_toolsets.api_server`, `.env`의 `API_SERVER_KEY`)는 Hermes 자체의 OpenAI 호환 API 기능 이름이고, 이 게이트웨이와는 별개입니다.
 
@@ -17,6 +17,28 @@ Hermes의 `api_server`(설정의 `platform_toolsets.api_server`, `.env`의 `API_
 | 지표 | Caddy 내장 Prometheus 지표, 9180 포트 (외부에 열지 않음) |
 
 `.env`를 바꾸면 `docker compose up -d --force-recreate gateway`로 다시 만듭니다.
+
+## 구조
+
+```
+gateway/
+├─ Caddyfile   # 경로별 처리 규칙
+└─ start.sh    # .env의 값을 Caddyfile이 쓰는 값으로 바꾼 뒤 Caddy 실행
+```
+
+요청 하나는 `Caddyfile`의 아래 규칙 중 하나로만 처리됩니다.
+
+| | 요청 | 처리 |
+|---|---|---|
+| 1 | `/health` | `ok` 응답 (헬스체크) |
+| 2 | `POST /v1/chat/completions` + 맞는 키 | 백엔드로 (`CHAT_ADDRESS`). 동시 요청 제한 적용 |
+| 3 | 그 밖의 `/v1/*` + 맞는 키 | Hermes로 |
+| 4 | `/v1/*` + 틀린 키 | 401 |
+| 5 | 나머지 전부 | 채팅 화면(`web`)으로 |
+
+9180 포트는 Prometheus용 지표만 내보냅니다.
+
+`start.sh`가 필요한 이유는 `auto`입니다. `CHAT_UPSTREAM`에 따라 보낼 주소와 제한값을 계산해야 하는데, Caddyfile은 환경 변수를 그대로 넣을 수만 있고 계산하지 못합니다.
 
 ## 과부하 방지: 전체 동시 요청 제한
 
@@ -35,7 +57,7 @@ Hermes의 `api_server`(설정의 `platform_toolsets.api_server`, `.env`의 `API_
 
 ### 전후 비교 (가짜 모델)
 
-한 번에 1건을 3.5초에 처리하고 끊긴 연결을 감지하는 가짜 Ollama 앞에 실제 Hermes와 Caddy를 두고, 조건마다 1회씩 측정했습니다(6명 과부하는 40초, 나머지는 60초). 타임아웃은 12초입니다. 방향을 확인하는 용도이고, 실제 모델 결과는 [루트 README](../README.md#결과)에 있습니다.
+한 번에 1건을 3.5초에 처리하고 끊긴 연결을 감지하는 가짜 Ollama 앞에 실제 Hermes와 Caddy를 두고, 조건마다 1회씩 측정했습니다(6명 과부하는 40초, 나머지는 60초). 타임아웃은 12초입니다. 방향을 확인하는 용도이고, 실제 모델 결과는 [docs/results.md](../docs/results.md)에 있습니다.
 
 | 일반 사용자 기준 | 제한 | 성공 | 타임아웃 | 거절 | p95 |
 |---|---|---|---|---|---|

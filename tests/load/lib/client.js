@@ -42,7 +42,7 @@ export function preflight() {
   }
   if (res.status === 401) {
     return `${TARGET} 인증 실패(401). Hermes는 데이터 폴더의 .env(/opt/data/.env)에 있는 API_SERVER_KEY를 ` +
-      'compose 환경 변수보다 우선함 → 그 줄을 지우고 hermes 재시작 (README 트러블슈팅 참고)';
+      'compose 환경 변수보다 우선함 → 그 줄을 지우고 hermes 재시작 (docs/troubleshooting.md 참고)';
   }
   return `${TARGET} 연결 실패: ${url} → status ${res.status}`;
 }

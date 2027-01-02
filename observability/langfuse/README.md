@@ -1,14 +1,25 @@
-# LLM Observability
+# Langfuse (요청 추적)
 
 Stack: Langfuse (self-host)
 
 Grafana가 "부하를 걸면 시스템이 **얼마나** 느려지나"를 보여준다면, Langfuse는 "그 요청이 **왜** 느렸나"를 보여줍니다. Hermes 플러그인이 요청마다 단계별 기록(trace)을 남기므로, Hermes 밖에 있는 k6·Prometheus로는 볼 수 없는 Hermes 내부를 봅니다.
 
-구성: web, worker, Postgres, ClickHouse, Redis, MinIO (Langfuse 공식 구성을 단순화)
+## 구조
+
+설정은 `compose.yaml` 하나입니다. Langfuse 공식 구성을 단순화했습니다.
+
+| 서비스 | 역할 |
+|---|---|
+| `langfuse-web` | 화면과 API. Hermes가 기록을 보내는 곳 |
+| `langfuse-worker` | 받은 기록을 정리해 저장 |
+| `clickhouse` | 기록 저장 (메모리 상한 1.5GB) |
+| `postgres` | 사용자, 프로젝트 등 설정 저장 |
+| `redis` | web과 worker 사이의 대기열 |
+| `minio` | 원본 기록 파일 저장 |
 
 ## 실행
 
-루트 `compose.yaml`이 이 파일을 include로 불러오고, profile `langfuse`를 지정했을 때만 띄웁니다. 컨테이너 6개, 메모리 약 2.5GB(ClickHouse는 1.5GB로 상한)를 써서 Ollama와 같은 머신에서 함께 돌리면 부하 측정이 왜곡되기 때문에, **본 측정은 Langfuse 없이 하고 원인을 볼 때만 켭니다.** Docker 메모리가 8GB면 모니터링과 함께 띄울 여유가 없으니, 모니터링을 끄고 켭니다(루트 README의 메모리 표 참고). LLM 서비스와 같은 네트워크(`harness-agent`)에 붙어 Hermes가 `langfuse-web`으로 바로 보냅니다.
+루트 `compose.yaml`이 이 파일을 include로 불러오고, profile `langfuse`를 지정했을 때만 띄웁니다. 컨테이너 6개, 메모리 약 2.5GB(ClickHouse는 1.5GB로 상한)를 써서 Ollama와 같은 머신에서 함께 돌리면 부하 측정이 왜곡되기 때문에, **본 측정은 Langfuse 없이 하고 원인을 볼 때만 켭니다.** Docker 메모리가 8GB면 모니터링과 함께 띄울 여유가 없으니, 모니터링을 끄고 켭니다([메모리 표](../../docs/running.md#메모리) 참고). LLM 서비스와 같은 네트워크(`harness-agent`)에 붙어 Hermes가 `langfuse-web`으로 바로 보냅니다.
 
 레포 루트에서:
 
@@ -32,7 +43,7 @@ docker compose restart hermes
 
 - `--yes-deps`: 플러그인이 쓰는 Langfuse SDK까지 설치합니다. 없으면 설치가 거절되거나 SDK 없이 설치돼 기록이 남지 않습니다.
 - `--force`: Hermes가 시작할 때 플러그인을 미리 내려받아 두는 경우가 있어, 그 위에 덮어씁니다.
-- 활성화는 `llm/orchestration/hermes-config.yaml`의 `plugins.enabled`에 미리 적어 두었습니다. `hermes plugins enable`은 마운트된 설정 파일을 고쳐 쓰지 못해 실패합니다.
+- 활성화는 `harness/orchestration/hermes-config.yaml`의 `plugins.enabled`에 미리 적어 두었습니다. `hermes plugins enable`은 마운트된 설정 파일을 고쳐 쓰지 못해 실패합니다.
 - 설치는 Hermes 볼륨(`hermes_data`)에 남아 컨테이너를 다시 만들어도 유지됩니다.
 
 확인: Hermes에 요청을 한 번 보낸 뒤 Langfuse → Tracing에 `Hermes turn`이 보이면 됩니다.
