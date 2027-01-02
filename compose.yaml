@@ -1,4 +1,4 @@
-# 트래픽이 몰려도 버티는 로컬 LLM 하네스
+# 한정된 로컬 모델로, 몰리는 질문을 감당하는 LLM 하네스
 #
 #   [부하 생성]        [테스트 대상: LLM 서비스]                     [측정]
 #   k6 ─────▶ Gateway ─▶ Backend ─▶ Hermes Agent ─▶ Ollama    Prometheus ─▶ Grafana
