@@ -95,6 +95,35 @@ docker compose run --rm -e TARGET=ollama k6 run /scripts/chat.js        # Ollama
 
 실제 모델로 측정한 결과는 [docs/results.md](../../docs/results.md)에 있습니다.
 
+## 부하를 늘리며 흐름 보기
+
+사업이 커져 사용자가 늘어나는 상황을 봅니다. `basic`도 사용자를 늘리지만 결과가 하나로 합쳐지므로, 여기서는 **인원을 고정해 한 단계씩** 따로 잽니다.
+
+"몇 명까지 버티는가"는 하드웨어마다 다릅니다. 그래서 사용자 수를 **모델의 처리 능력 대비 배수**로 읽습니다.
+
+```
+부하 배수 = 동시에 질문하는 사용자 수 ÷ OLLAMA_NUM_PARALLEL
+```
+
+동시 처리 수가 1이면 사용자 5명은 5배입니다. 타임아웃이 기준 응답 시간의 3배이므로, 3배 안팎부터 무너지기 시작할 것으로 예상합니다.
+
+```bash
+docker compose run --rm -e SCENARIO=control -e LOADTEST_USERS=2 k6 run /scripts/chat.js
+docker compose run --rm -e SCENARIO=control -e LOADTEST_USERS=5 k6 run /scripts/chat.js
+docker compose run --rm -e SCENARIO=control -e LOADTEST_USERS=10 k6 run /scripts/chat.js
+docker compose run --rm -e SCENARIO=control -e LOADTEST_USERS=20 k6 run /scripts/chat.js
+```
+
+[전후 비교](#전후-비교)의 1번(개선 전)과 3번(백엔드 추가) 상태에서 각각 실행합니다. 한 번에 5분 이상이라 모두 40분 넘게 걸립니다. 모든 사용자가 동시에 시작하므로 질문이 한꺼번에 몰리는 순간도 함께 재현됩니다.
+
+숫자 하나가 아니라 부하가 늘 때의 방향을 봅니다.
+
+| 볼 것 | 개선 전에 예상하는 흐름 | 개선 후에 기대하는 흐름 |
+|---|---|---|
+| 성공 건수 | 늘다가 한계를 넘으면 떨어짐 | 한계를 넘어도 유지됨 |
+| 타임아웃 | 한계를 넘은 뒤 계속 늘어남 | 거의 없음 |
+| 거절 | 없음 | 부하와 함께 늘어남. **하드웨어를 늘려야 할 시점을 판단하는 근거** |
+
 ## 측정 지표
 
 시작 전 인증 확인·기준 측정 요청은 빼고 **채팅 요청만** 집계합니다. 요청 1건은 **성공 / 실패 / 타임아웃 / 거절** 중 하나로 끝납니다. 요청 1건의 TTFT·생성 속도는 k6로 정확히 잴 수 없으므로(응답을 끝까지 받은 뒤 처리) [`smoke` 점검](../README.md#단일-요청-점검-smoke)에서 봅니다.
@@ -119,6 +148,7 @@ k6 실행 결과는 화면에 출력되면서 `tests/load/results/`에 텍스트
 
 ```
 tests/load/results/20261230-010956_gateway_basic_np1_max0_hermes.txt    # k6 요약. <UTC 시각>_<대상>_<시나리오>_np<OLLAMA_NUM_PARALLEL>_max<GATEWAY_MAX_CONCURRENT>_<CHAT_UPSTREAM>.txt
+                                                                         # basic이 아니면 시나리오 뒤에 일반 사용자 수가 붙음 (예: control-u5)
 tests/load/results/20261230-010956_gateway_basic_np1_max0_hermes.json   # 테스트 구간의 Grafana 대시보드 데이터
 ```
 

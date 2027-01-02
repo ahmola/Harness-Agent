@@ -37,10 +37,11 @@
 
 ## 측정 조건과 한계
 
-- **환경**: GPU 없이 CPU로 실행(측정 중 Ollama가 약 3.8코어 사용), 모델 `harness-chat`(`qwen3:4b` 2507 instruct), `OLLAMA_NUM_PARALLEL=1`, 컨텍스트 65536, KV 캐시 `q4_0`
+- **환경**: 가정용 PC에서 GPU 없이 CPU로 실행(측정 중 Ollama가 약 3.8코어 사용), 모델 `harness-chat`(`qwen3:4b` 2507 instruct), `OLLAMA_NUM_PARALLEL=1`, 컨텍스트 65536, KV 캐시 `q4_0`
 - **Before의 기준**: `basic`은 아무 제한이 없는 상태, `resubmit`과 `hog`는 Caddy의 동시 요청 제한만 켠 상태
 - **타임아웃**: 60초 (기준 응답 시간 20초 × 3, 모든 측정에 같은 값)
 - **상태마다 1회씩 측정**했습니다. `hog`처럼 건수가 적은 결과는 실행마다 몇 건씩 달라질 수 있습니다.
 - `basic`의 After는 백엔드를 거친 결과입니다. 실제 모델로 Caddy의 제한만 켠 `basic`은 측정하지 않았습니다(가짜 모델 결과는 [gateway/README.md](../gateway/README.md#전후-비교-가짜-모델)).
 - 새로고침처럼 연결이 끊겼다가 돌아오는 경우는 부하 시나리오에 없고, 통합 테스트와 [E2E 테스트](../tests/README.md#e2e-playwright)로 확인합니다.
+- GPU 서버와 큰 모델에서는 수치가 달라집니다. 무엇이 같고 무엇이 달라질지는 [루트 README의 한계](../README.md#실험-환경)에 정리했습니다.
 - 재현 방법은 [tests/load/README.md](../tests/load/README.md#전후-비교)에 있습니다.

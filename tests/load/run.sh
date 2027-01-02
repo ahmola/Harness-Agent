@@ -1,10 +1,12 @@
 #!/bin/sh
 # k6를 실행하고 결과를 tests/load/results/ 에 저장 (화면에도 그대로 출력)
-#   <UTC 시각>_<대상>_<시나리오>_np<OLLAMA_NUM_PARALLEL>_max<GATEWAY_MAX_CONCURRENT>_<CHAT_UPSTREAM>.txt  : k6 요약 (진행 표시는 시나리오별 마지막 줄만)
+#   <UTC 시각>_<대상>_<시나리오>[-u<일반 사용자 수>]_np<OLLAMA_NUM_PARALLEL>_max<GATEWAY_MAX_CONCURRENT>_<CHAT_UPSTREAM>.txt  : k6 요약 (진행 표시는 시나리오별 마지막 줄만)
 #   같은 이름의 .json                                         : 테스트 구간의 Grafana 대시보드 데이터
 set -o pipefail
 
-NAME="$(date -u +%Y%m%d-%H%M%S)_${TARGET:-gateway}_${SCENARIO:-basic}_np${OLLAMA_NUM_PARALLEL:-x}_max${GATEWAY_MAX_CONCURRENT:-x}_${CHAT_UPSTREAM:-x}"
+# basic은 사용자 수가 정해져 있어 적지 않음
+case "${SCENARIO:-basic}" in basic) USERS="" ;; *) USERS="-u${LOADTEST_USERS:-2}" ;; esac
+NAME="$(date -u +%Y%m%d-%H%M%S)_${TARGET:-gateway}_${SCENARIO:-basic}${USERS}_np${OLLAMA_NUM_PARALLEL:-x}_max${GATEWAY_MAX_CONCURRENT:-x}_${CHAT_UPSTREAM:-x}"
 TXT="/results/${NAME}.txt"
 JSON="/results/${NAME}.json"
 
